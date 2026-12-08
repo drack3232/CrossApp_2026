@@ -5,7 +5,7 @@ namespace Core.Reports;
 
 public static class ReportService
 {
-   
+
     public static IReadOnlyList<CustomerTotalLine> TopCustomers(
         IEnumerable<Order> source,
         int n)
@@ -137,7 +137,7 @@ public static class ReportService
             .ToList();
     }
 
-//++2
+    //++2
     public static IReadOnlyList<OrderAmountLine> TopOrders(
         IEnumerable<Order> source,
         int n)

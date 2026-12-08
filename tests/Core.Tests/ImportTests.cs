@@ -1,4 +1,3 @@
-
 using Core.Abstractions;
 using Core.Domain;
 using Core.Dto;
@@ -60,10 +59,12 @@ public class ImportTests
             "unused.json"
         );
 
+        var found = await service.FindAsync("T-301");
+
         Assert.Equal(1, first);
         Assert.Equal(0, second);
-        Assert.Single(service.Find("T-301")!.Lines);
-        Assert.Equal(1000m, service.Find("T-301")!.Total);
+        Assert.Single(found!.Lines);
+        Assert.Equal(1000m, found.Total);
     }
 
     [Fact]

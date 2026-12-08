@@ -1,13 +1,14 @@
-using Core;
 using Core.Abstractions;
 using Core.Domain;
+using Microsoft.EntityFrameworkCore;
+
 namespace Infrastructure.Persistence;
 
 public static class DbSeeder
 {
-    public static void Seed(AppDbContext db, IOrderStore store)
+    public static async Task SeedAsync(AppDbContext db, IAsyncOrderStore store, CancellationToken ct = default)
     {
-        if (db.Orders.Any())
+        if (await db.Orders.AnyAsync(ct))
             return;
 
         var first = Order.Create("seed0001", "Геральт з Рівії", "Каер Морхен", "Стартове замовлення");
@@ -17,7 +18,7 @@ public static class DbSeeder
         second.AddLine("P-02", "Зілля Ластівка", 250m, 2);
         second.Confirm();
 
-        store.Add(first);
-        store.Add(second);
+        await store.AddAsync(first, ct);
+        await store.AddAsync(second, ct);
     }
 }

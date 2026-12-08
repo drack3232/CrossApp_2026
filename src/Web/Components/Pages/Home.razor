@@ -1,0 +1,19 @@
+﻿@page "/"
+
+<PageTitle>CrossApp — замовлення</PageTitle>
+
+<h1>CrossApp: служба доставки</h1>
+
+<p>
+    Blazor-клієнт (режим <strong>Interactive Server</strong>) до власного Minimal API.
+    Усі дані читаються та змінюються лише через HTTP-контракт <code>/api/orders</code>;
+    база даних SQLite і бізнес-правила живуть на боці Api та Core.
+</p>
+
+<p>Адреса Api з конфігурації: <code>@Api.BaseAddress</code></p>
+
+<a class="btn btn-primary" href="/orders">Перейти до замовлень</a>
+
+@code {
+    [Inject] private OrdersApiClient Api { get; set; } = default!;
+}

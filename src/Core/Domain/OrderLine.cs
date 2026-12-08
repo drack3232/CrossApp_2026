@@ -19,13 +19,13 @@ public sealed class OrderLine
     {
         if (string.IsNullOrWhiteSpace(productId))
             throw new ArgumentException("ID товару не може бути порожнім", nameof(productId));
-        
+
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Назва товару не може бути порожньою", nameof(name));
-            
+
         if (price < 0)
             throw new ArgumentOutOfRangeException(nameof(price), price, "Ціна не може бути від'ємною");
-            
+
         if (quantity <= 0)
             throw new ArgumentOutOfRangeException(nameof(quantity), quantity, "Кількість має бути більшою за нуль");
 

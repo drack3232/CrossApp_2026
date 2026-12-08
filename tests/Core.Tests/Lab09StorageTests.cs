@@ -1,4 +1,3 @@
-
 using Core.Configuration;
 using Core.Domain;
 using Core.Storage;
@@ -19,7 +18,7 @@ public sealed class Lab09StorageTests : IDisposable
     }
 
     [Fact]
-    public void FileOrderStore_AddAndReload_PreservesOrder()
+    public async Task FileOrderStore_AddAndReload_PreservesOrder()
     {
         string path = Path.Combine(_directory, "orders.json");
 
@@ -33,10 +32,11 @@ public sealed class Lab09StorageTests : IDisposable
         order.Confirm();
 
         var firstStore = new FileOrderStore(path);
-        firstStore.Add(order);
+        await firstStore.AddAsync(order);
 
         var secondStore = new FileOrderStore(path);
-        var loaded = Assert.Single(secondStore.List());
+        var items = await secondStore.ListAsync();
+        var loaded = Assert.Single(items);
 
         Assert.Equal("T-901", loaded.Id);
         Assert.Equal("Цірі", loaded.Customer);

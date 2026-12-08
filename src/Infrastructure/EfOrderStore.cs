@@ -5,11 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure;
 
-public sealed class EfOrderStore(AppDbContext db) : IOrderStore
+public sealed class EfOrderStore(AppDbContext db) : IAsyncOrderStore
 {
     private static Order ToDomain(OrderRow row)
     {
-        var order = Order.Create(row.Id, row.Customer, row.Address, row.Comment);
+        var order = Order.Create(row.Id, row.Customer, row.Address, row.Comment, row.CreatedAt);
         foreach (var line in row.Lines)
         {
             order.AddLine(line.ProductId, line.Name, line.Price, line.Quantity);
@@ -29,6 +29,7 @@ public sealed class EfOrderStore(AppDbContext db) : IOrderStore
         Customer = order.Customer,
         Address = order.Address,
         Comment = order.Comment,
+        CreatedAt = order.CreatedAt,
         IsConfirmed = order.IsConfirmed,
         Lines = order.Lines.Select(l => new OrderLineRow
         {
@@ -40,34 +41,38 @@ public sealed class EfOrderStore(AppDbContext db) : IOrderStore
         }).ToList()
     };
 
-    public IReadOnlyList<Order> List() =>
-        db.Orders
+    public async Task<IReadOnlyList<Order>> ListAsync(CancellationToken ct = default)
+    {
+        var rows = await db.Orders
             .Include(o => o.Lines)
             .AsNoTracking()
             .OrderBy(o => o.Id)
-            .AsEnumerable()
-            .Select(ToDomain)
-            .ToList();
+            .ToListAsync(ct);
 
-    public Order? GetById(string id) =>
-        db.Orders
-            .Include(o => o.Lines)
-            .AsNoTracking()
-            .SingleOrDefault(o => o.Id == id) is { } row
-            ? ToDomain(row)
-            : null;
-
-    public void Add(Order item)
-    {
-        db.Orders.Add(ToRow(item));
-        db.SaveChanges();
+        return rows.Select(ToDomain).ToList();
     }
 
-    public void Update(Order item)
+    public async Task<Order?> GetByIdAsync(string id, CancellationToken ct = default)
     {
-        var row = db.Orders
+        var row = await db.Orders
             .Include(o => o.Lines)
-            .Single(o => o.Id == item.Id);
+            .AsNoTracking()
+            .SingleOrDefaultAsync(o => o.Id == id, ct);
+
+        return row is null ? null : ToDomain(row);
+    }
+
+    public async Task AddAsync(Order item, CancellationToken ct = default)
+    {
+        db.Orders.Add(ToRow(item));
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(Order item, CancellationToken ct = default)
+    {
+        var row = await db.Orders
+            .Include(o => o.Lines)
+            .SingleAsync(o => o.Id == item.Id, ct);
 
         row.Customer = item.Customer;
         row.Address = item.Address;
@@ -84,17 +89,17 @@ public sealed class EfOrderStore(AppDbContext db) : IOrderStore
             Quantity = l.Quantity
         }).ToList();
 
-        db.SaveChanges();
+        await db.SaveChangesAsync(ct);
     }
 
-    public bool Remove(string id)
+    public async Task<bool> RemoveAsync(string id, CancellationToken ct = default)
     {
-        var row = db.Orders.SingleOrDefault(o => o.Id == id);
+        var row = await db.Orders.SingleOrDefaultAsync(o => o.Id == id, ct);
         if (row is null)
             return false;
 
         db.Orders.Remove(row);
-        db.SaveChanges();
+        await db.SaveChangesAsync(ct);
         return true;
     }
 }

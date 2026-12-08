@@ -1,87 +1,157 @@
-
+using System.Text.Json;
 using Core.Abstractions;
 using Core.Domain;
+using Core.Dto;
 
 namespace Core.Storage;
 
-public sealed class FileOrderStore : IOrderStore
+public sealed class FileOrderStore : IAsyncOrderStore
 {
-    private readonly Dictionary<string, Order> _cache =
-        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
 
-    private readonly JsonOrderDataFormat _format = new();
     private readonly string _path;
-    private bool _loaded;
+    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public FileOrderStore(string path)
     {
-        _path = Path.GetFullPath(path);
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("Шлях до файлу не може бути порожнім.", nameof(path));
+
+        _path = path;
     }
 
-    private void EnsureLoaded()
+    public async Task<IReadOnlyList<Order>> ListAsync(CancellationToken ct = default)
     {
-        if (_loaded)
-            return;
-
-        if (File.Exists(_path))
+        await _gate.WaitAsync(ct);
+        try
         {
-            var orders = _format.Import(_path);
+            return await LoadInternalAsync(ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
-            foreach (var order in orders)
-                _cache[order.Id] = order;
+    public async Task<Order?> GetByIdAsync(string id, CancellationToken ct = default)
+    {
+        var items = await ListAsync(ct);
+        return items.FirstOrDefault(o => o.Id == id);
+    }
+
+    public async Task AddAsync(Order item, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var items = await LoadInternalAsync(ct);
+            items.Add(item);
+            await SaveInternalAsync(items, ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task UpdateAsync(Order item, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var items = await LoadInternalAsync(ct);
+            var index = items.FindIndex(o => o.Id == item.Id);
+            if (index >= 0)
+            {
+                items[index] = item;
+                await SaveInternalAsync(items, ct);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<bool> RemoveAsync(string id, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var items = await LoadInternalAsync(ct);
+            var removed = items.RemoveAll(o => o.Id == id) > 0;
+            if (removed)
+            {
+                await SaveInternalAsync(items, ct);
+            }
+            return removed;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<List<Order>> LoadInternalAsync(CancellationToken ct)
+    {
+        if (!File.Exists(_path))
+            return new List<Order>();
+
+        var json = await File.ReadAllTextAsync(_path, ct);
+        if (string.IsNullOrWhiteSpace(json))
+            return new List<Order>();
+
+        var dtos = JsonSerializer.Deserialize<List<OrderDto>>(json, JsonOptions) ?? new List<OrderDto>();
+        return dtos.Select(ToDomain).ToList();
+    }
+
+    private async Task SaveInternalAsync(IEnumerable<Order> orders, CancellationToken ct)
+    {
+        var dir = Path.GetDirectoryName(_path);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
         }
 
-        _loaded = true;
+        var dtos = orders.Select(ToDto).ToList();
+        var json = JsonSerializer.Serialize(dtos, JsonOptions);
+        await File.WriteAllTextAsync(_path, json, ct);
     }
 
-    private void Flush()
+    private static Order ToDomain(OrderDto dto)
     {
-        _format.Export(_path, _cache.Values);
+        var order = Order.Create(dto.Id, dto.Customer, dto.Address, dto.Comment);
+        if (dto.Lines is { Count: > 0 })
+        {
+            foreach (var line in dto.Lines)
+            {
+                order.AddLine(line.ProductId, line.Name, line.Price, line.Quantity);
+            }
+        }
+        else if (dto.Price > 0)
+        {
+            order.AddLine("LEGACY", "Товар", dto.Price, 1);
+        }
+
+        if (dto.IsConfirmed)
+        {
+            order.Confirm();
+        }
+
+        return order;
     }
 
-    public IReadOnlyList<Order> List()
-    {
-        EnsureLoaded();
-        return _cache.Values.ToList();
-    }
-
-    public Order? GetById(string id)
-    {
-        EnsureLoaded();
-        return _cache.GetValueOrDefault(id);
-    }
-
-    public void Add(Order item)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        EnsureLoaded();
-
-        if (_cache.ContainsKey(item.Id))
-            throw new InvalidOperationException(
-                $"Замовлення з id={item.Id} уже існує."
-            );
-
-        _cache.Add(item.Id, item);
-        Flush();
-    }
-
-    public void Update(Order item)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        EnsureLoaded();
-
-        _cache[item.Id] = item;
-        Flush();
-    }
-
-    public bool Remove(string id)
-    {
-        EnsureLoaded();
-
-        if (!_cache.Remove(id))
-            return false;
-
-        Flush();
-        return true;
-    }
+    private static OrderDto ToDto(Order order) => new(
+        order.Id,
+        order.Customer,
+        order.Address,
+        order.Total,
+        order.Comment,
+        order.Lines.Select(l => new OrderLineDto(l.ProductId, l.Name, l.Price, l.Quantity)).ToList(),
+        order.IsConfirmed
+    );
 }

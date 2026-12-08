@@ -31,12 +31,12 @@ public static class OrderCsvImporter
                     items.Add(ok.Value);
                     break;
                 case ParseFailed failed:
-                {
+                    {
                         string error = $"рядок {number}: {failed.Reason}";
                         errors.Add(error);
                         onSkipped?.Invoke(error);
                         break;
-                }
+                    }
             }
         }
 
@@ -58,12 +58,12 @@ public static class OrderCsvImporter
             [_, _, _, var priceStr, ..] when !decimal.TryParse(priceStr, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal price) || price < 0
                 => new ParseFailed($"ціна '{priceStr}' не є невід'ємним числом"),
 
-            [var id, var customer, var address, var priceStr] 
+            [var id, var customer, var address, var priceStr]
                 => new ParseOk(new OrderDto(id, customer, address, decimal.Parse(priceStr, CultureInfo.InvariantCulture))),
 
-            [var id, var customer, var address, var priceStr, var comment] 
+            [var id, var customer, var address, var priceStr, var comment]
                 => new ParseOk(new OrderDto(id, customer, address, decimal.Parse(priceStr, CultureInfo.InvariantCulture), string.IsNullOrWhiteSpace(comment) ? null : comment)),
-                
+
             _ => new ParseFailed($"занадто багато колонок: {parts.Length}")
         };
     }

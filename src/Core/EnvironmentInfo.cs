@@ -28,7 +28,7 @@ public static class EnvironmentInfo
             DetectRid(),
             RuntimeInformation.RuntimeIdentifier,
             AppContext.BaseDirectory,
-            BuildNote); 
+            BuildNote);
     }
 
     private static string DetectRid()
@@ -39,7 +39,7 @@ public static class EnvironmentInfo
             RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "osx" : "unknown";
 
         string arch = RuntimeInformation.ProcessArchitecture switch
-        {   
+        {
             Architecture.X64 => "x64",
             Architecture.X86 => "x86",
             Architecture.Arm64 => "arm64",

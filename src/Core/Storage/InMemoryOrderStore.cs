@@ -3,54 +3,68 @@ using Core.Domain;
 
 namespace Core.Storage;
 
-public sealed class InMemoryOrderStore(IEnumerable<Order>? seed = null) : IOrderStore
+public sealed class InMemoryOrderStore : IAsyncOrderStore
 {
+    private readonly Dictionary<string, Order> _orders = new();
     private readonly object _sync = new();
-    private readonly Dictionary<string, Order> _items =
-        (seed ?? []).ToDictionary(o => o.Id, StringComparer.OrdinalIgnoreCase);
 
-    public IReadOnlyList<Order> List()
+    public InMemoryOrderStore(IEnumerable<Order>? seed = null)
     {
-        lock (_sync)
+        if (seed is null)
+            return;
+
+        foreach (var order in seed)
         {
-            return _items.Values.ToList();
+            _orders[order.Id] = order;
         }
     }
 
-    public Order? GetById(string id)
+    public Task<IReadOnlyList<Order>> ListAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         lock (_sync)
         {
-            return _items.GetValueOrDefault(id);
+            IReadOnlyList<Order> result = _orders.Values.ToList();
+            return Task.FromResult(result);
         }
     }
 
-    public void Add(Order item)
+    public Task<Order?> GetByIdAsync(string id, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(item);
+        ct.ThrowIfCancellationRequested();
         lock (_sync)
         {
-            if (_items.ContainsKey(item.Id))
-                throw new InvalidOperationException($"Замовлення з id={item.Id} уже існує.");
-
-            _items.Add(item.Id, item);
+            _orders.TryGetValue(id, out var order);
+            return Task.FromResult(order);
         }
     }
 
-    public void Update(Order item)
+    public Task AddAsync(Order item, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(item);
+        ct.ThrowIfCancellationRequested();
         lock (_sync)
         {
-            _items[item.Id] = item;
+            _orders[item.Id] = item;
         }
+        return Task.CompletedTask;
     }
 
-    public bool Remove(string id)
+    public Task UpdateAsync(Order item, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         lock (_sync)
         {
-            return _items.Remove(id);
+            _orders[item.Id] = item;
+        }
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> RemoveAsync(string id, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        lock (_sync)
+        {
+            return Task.FromResult(_orders.Remove(id));
         }
     }
 }

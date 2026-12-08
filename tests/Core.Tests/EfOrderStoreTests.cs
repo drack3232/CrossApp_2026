@@ -6,34 +6,40 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Core.Tests;
 
-public sealed class EfOrderStoreTests : IDisposable
+public sealed class EfOrderStoreTests : IAsyncLifetime
 {
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private readonly AppDbContext _db;
-    private readonly EfOrderStore _store;
+    private AppDbContext _db = null!;
+    private EfOrderStore _store = null!;
 
-    public EfOrderStoreTests()
+    public async Task InitializeAsync()
     {
-        _connection.Open();
+        await _connection.OpenAsync();
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(_connection)
             .Options;
 
         _db = new AppDbContext(options);
-        _db.Database.EnsureCreated();
+        await _db.Database.EnsureCreatedAsync();
         _store = new EfOrderStore(_db);
     }
 
+    public async Task DisposeAsync()
+    {
+        await _db.DisposeAsync();
+        await _connection.DisposeAsync();
+    }
+
     [Fact]
-    public void Add_And_GetById_RestoresDomainOrderWithLines()
+    public async Task AddAsync_And_GetByIdAsync_RestoresDomainOrderWithLines()
     {
         var order = Order.Create("ord-01", "Геральт", "Каер Морхен", "Тест");
         order.AddLine("P-01", "Срібний меч", 1500m, 1);
         order.Confirm();
 
-        _store.Add(order);
+        await _store.AddAsync(order);
 
-        var loaded = _store.GetById("ord-01");
+        var loaded = await _store.GetByIdAsync("ord-01");
         Assert.NotNull(loaded);
         Assert.Equal("Геральт", loaded.Customer);
         Assert.True(loaded.IsConfirmed);
@@ -42,17 +48,17 @@ public sealed class EfOrderStoreTests : IDisposable
     }
 
     [Fact]
-    public void Update_ModifiesOrderAndReplacesLines()
+    public async Task UpdateAsync_ModifiesOrderAndReplacesLines()
     {
         var order = Order.Create("ord-02", "Йеннефер", "Венгерберг", null);
         order.AddLine("P-02", "Зілля", 200m, 1);
-        _store.Add(order);
+        await _store.AddAsync(order);
 
         var updated = Order.Create("ord-02", "Йеннефер", "Новіград", "Оновлено");
         updated.AddLine("P-03", "Амулет", 500m, 2);
-        _store.Update(updated);
+        await _store.UpdateAsync(updated);
 
-        var loaded = _store.GetById("ord-02");
+        var loaded = await _store.GetByIdAsync("ord-02");
         Assert.NotNull(loaded);
         Assert.Equal("Новіград", loaded.Address);
         Assert.Single(loaded.Lines);
@@ -60,22 +66,16 @@ public sealed class EfOrderStoreTests : IDisposable
     }
 
     [Fact]
-    public void Remove_DeletesOrderAndCascadesToOrderLines()
+    public async Task RemoveAsync_DeletesOrderAndCascadesToOrderLines()
     {
         var order = Order.Create("ord-03", "Трісс", "Марібор", null);
         order.AddLine("P-04", "Книга", 300m, 1);
-        _store.Add(order);
+        await _store.AddAsync(order);
 
-        var removed = _store.Remove("ord-03");
+        var removed = await _store.RemoveAsync("ord-03");
 
         Assert.True(removed);
-        Assert.Null(_store.GetById("ord-03"));
+        Assert.Null(await _store.GetByIdAsync("ord-03"));
         Assert.Empty(_db.OrderLines);
-    }
-
-    public void Dispose()
-    {
-        _db.Dispose();
-        _connection.Dispose();
     }
 }

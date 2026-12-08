@@ -1,4 +1,3 @@
-
 using System.Runtime.CompilerServices;
 using Core.Abstractions;
 using Core.Domain;
@@ -87,10 +86,12 @@ public class StreamingImportTests
             progress
         );
 
+        var found = await service.FindAsync("T-501");
+
         Assert.Equal(2, added);
         Assert.Equal(2, eventsCount);
         Assert.Equal(new[] { 0, 50, 100 }, progress.Values);
-        Assert.Equal(250m, service.Find("T-501")!.Total);
+        Assert.Equal(250m, found!.Total);
     }
 
     [Fact]
@@ -123,9 +124,11 @@ public class StreamingImportTests
             )
         );
 
+        var found = await service.FindAsync("T-502");
+
         Assert.True(timeoutCts.IsCancellationRequested);
         Assert.False(userCts.IsCancellationRequested);
-        Assert.Empty(service.Find("T-502")!.Lines);
+        Assert.Empty(found!.Lines);
     }
 
     [Fact]

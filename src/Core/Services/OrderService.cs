@@ -1,4 +1,3 @@
-
 using Core.Abstractions;
 using Core.Domain;
 using Core.Events;
@@ -7,55 +6,58 @@ namespace Core.Services;
 
 public sealed class OrderService
 {
-    private readonly IOrderStore _store;
+    private readonly IAsyncOrderStore _store;
     private readonly INotificationSink? _notificationSink;
 
-    public OrderService(IOrderStore store,
-    INotificationSink? notificationSink = null)
+    public OrderService(
+        IAsyncOrderStore store,
+        INotificationSink? notificationSink = null)
     {
         _store = store
             ?? throw new ArgumentNullException(nameof(store));
-             _notificationSink = notificationSink;
+        _notificationSink = notificationSink;
     }
 
     public event EventHandler<OrderChangedEventArgs>? Changed;
 
     private void OnChanged(Order order, OrderChangeKind kind)
-{
-    var eventArgs = new OrderChangedEventArgs(
-        order.Id,
-        kind,
-        order.Lines.Count,
-        order.Total
-    );
+    {
+        var eventArgs = new OrderChangedEventArgs(
+            order.Id,
+            kind,
+            order.Lines.Count,
+            order.Total
+        );
 
-    Changed?.Invoke(this, eventArgs);
+        Changed?.Invoke(this, eventArgs);
 
-    _notificationSink?.Notify(eventArgs);
-}
+        _notificationSink?.Notify(eventArgs);
+    }
 
-    public Order CreateOrder(
+    public async Task<Order> CreateOrderAsync(
         string id,
         string customer,
         string address = "",
-        string comment = "")
+        string comment = "",
+        CancellationToken ct = default)
     {
         var order = Order.Create(id, customer, address, comment);
 
-        _store.Add(order);
+        await _store.AddAsync(order, ct);
 
         OnChanged(order, OrderChangeKind.OrderCreated);
 
         return order;
     }
 
-    public void AddLine(
+    public async Task AddLineAsync(
         string orderId,
         string productName,
         decimal price,
-        int quantity)
+        int quantity,
+        CancellationToken ct = default)
     {
-        var order = _store.GetById(orderId)
+        var order = await _store.GetByIdAsync(orderId, ct)
             ?? throw new InvalidOperationException(
                 $"Замовлення з id={orderId} не знайдено.");
 
@@ -66,116 +68,50 @@ public sealed class OrderService
             quantity
         );
 
-        _store.Update(order);
+        await _store.UpdateAsync(order, ct);
 
         OnChanged(order, OrderChangeKind.LineAdded);
     }
 
-
-    public void Confirm(string orderId)
+    public async Task ConfirmAsync(string orderId, CancellationToken ct = default)
     {
-        var order = _store.GetById(orderId)
+        var order = await _store.GetByIdAsync(orderId, ct)
             ?? throw new InvalidOperationException(
                 $"Замовлення з id={orderId} не знайдено.");
 
         order.Confirm();
 
-        _store.Update(order);
+        await _store.UpdateAsync(order, ct);
 
         OnChanged(order, OrderChangeKind.OrderConfirmed);
     }
 
-
-public async Task<int> ImportAsync(
-    IOrderLineImporter importer,
-    string path,
-    CancellationToken ct = default)
-{
-    ArgumentNullException.ThrowIfNull(importer);
-
-    var lines = await importer.LoadAsync(path, ct);
-    int added = 0;
-
-    foreach (var line in lines)
+    public async Task<int> ImportAsync(
+        IOrderLineImporter importer,
+        string path,
+        CancellationToken ct = default)
     {
-        ct.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(importer);
 
-        var order = _store.GetById(line.OrderId)
-            ?? throw new Core.DomainException(
-                $"Замовлення {line.OrderId} не знайдено."
-            );
+        var lines = await importer.LoadAsync(path, ct);
+        int added = 0;
 
-        bool exists = order.Lines.Any(
-            x => x.ProductId == line.ProductId
-        );
-
-        if (exists)
-            continue;
-
-        order.AddLine(
-            line.ProductId,
-            line.Name,
-            line.Price,
-            line.Quantity
-        );
-
-        _store.Update(order);
-
-     
-        OnChanged(order, OrderChangeKind.LineAdded);
-
-        added++;
-    }
-
-    return added;
-}
-
-
-public async Task<int> ImportStreamingAsync(
-    IStreamingOrderLineImporter importer,
-    string path,
-    int expectedCount,
-    IProgress<int>? progress = null,
-    CancellationToken ct = default)
-{
-    ArgumentNullException.ThrowIfNull(importer);
-
-    if (expectedCount <= 0)
-        throw new ArgumentOutOfRangeException(nameof(expectedCount));
-
-    int processed = 0;
-    int added = 0;
-    int lastPercent = -1;
-
-    void ReportPercent(int percent)
-    {
-        if (percent == lastPercent)
-            return;
-
-        lastPercent = percent;
-        progress?.Report(percent);
-    }
-
-    ct.ThrowIfCancellationRequested();
-    ReportPercent(0);
-
-    await foreach (var line in importer
-        .StreamAsync(path, ct)
-        .WithCancellation(ct))
-    {
-        ct.ThrowIfCancellationRequested();
-
-        var order = _store.GetById(line.OrderId)
-            ?? throw new Core.DomainException(
-                $"Замовлення {line.OrderId} не знайдено."
-            );
-
-        bool exists = order.Lines.Any(
-            x => x.ProductId == line.ProductId
-        );
-
-        if (!exists)
+        foreach (var line in lines)
         {
+            ct.ThrowIfCancellationRequested();
+
+            var order = await _store.GetByIdAsync(line.OrderId, ct)
+                ?? throw new Core.DomainException(
+                    $"Замовлення {line.OrderId} не знайдено."
+                );
+
+            bool exists = order.Lines.Any(
+                x => x.ProductId == line.ProductId
+            );
+
+            if (exists)
+                continue;
+
             order.AddLine(
                 line.ProductId,
                 line.Name,
@@ -183,44 +119,107 @@ public async Task<int> ImportStreamingAsync(
                 line.Quantity
             );
 
-            _store.Update(order);
+            await _store.UpdateAsync(order, ct);
+
             OnChanged(order, OrderChangeKind.LineAdded);
 
             added++;
         }
 
-        processed++;
-
-        int percent = (int)Math.Min(
-            100L,
-            (long)processed * 100 / expectedCount
-        );
-
-        ReportPercent(percent);
+        return added;
     }
 
-    ct.ThrowIfCancellationRequested();
-
-    if (processed != expectedCount)
-        throw new Core.DomainException(
-            $"Очікувалося {expectedCount} записів, знайдено {processed}."
-        );
-
-    ReportPercent(100);
-
-    return added;
-}
-
-
-    public IReadOnlyList<Order> All() => _store.List();
-
-    public Order? Find(string id) => _store.GetById(id);
-
-    public IReadOnlyList<Order> FindAll(
-        Func<Order, bool> predicate)
+    public async Task<int> ImportStreamingAsync(
+        IStreamingOrderLineImporter importer,
+        string path,
+        int expectedCount,
+        IProgress<int>? progress = null,
+        CancellationToken ct = default)
     {
-        return _store.List()
-            .Where(predicate)
-            .ToList();
+        ArgumentNullException.ThrowIfNull(importer);
+
+        if (expectedCount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(expectedCount));
+
+        int processed = 0;
+        int added = 0;
+        int lastPercent = -1;
+
+        void ReportPercent(int percent)
+        {
+            if (percent == lastPercent)
+                return;
+
+            lastPercent = percent;
+            progress?.Report(percent);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        ReportPercent(0);
+
+        await foreach (var line in importer
+            .StreamAsync(path, ct)
+            .WithCancellation(ct))
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var order = await _store.GetByIdAsync(line.OrderId, ct)
+                ?? throw new Core.DomainException(
+                    $"Замовлення {line.OrderId} не знайдено."
+                );
+
+            bool exists = order.Lines.Any(
+                x => x.ProductId == line.ProductId
+            );
+
+            if (!exists)
+            {
+                order.AddLine(
+                    line.ProductId,
+                    line.Name,
+                    line.Price,
+                    line.Quantity
+                );
+
+                await _store.UpdateAsync(order, ct);
+                OnChanged(order, OrderChangeKind.LineAdded);
+
+                added++;
+            }
+
+            processed++;
+
+            int percent = (int)Math.Min(
+                100L,
+                (long)processed * 100 / expectedCount
+            );
+
+            ReportPercent(percent);
+        }
+
+        ct.ThrowIfCancellationRequested();
+
+        if (processed != expectedCount)
+            throw new Core.DomainException(
+                $"Очікувалося {expectedCount} записів, знайдено {processed}."
+            );
+
+        ReportPercent(100);
+
+        return added;
+    }
+
+    public Task<IReadOnlyList<Order>> AllAsync(CancellationToken ct = default) =>
+        _store.ListAsync(ct);
+
+    public Task<Order?> FindAsync(string id, CancellationToken ct = default) =>
+        _store.GetByIdAsync(id, ct);
+
+    public async Task<IReadOnlyList<Order>> FindAllAsync(
+        Func<Order, bool> predicate,
+        CancellationToken ct = default)
+    {
+        var list = await _store.ListAsync(ct);
+        return list.Where(predicate).ToList();
     }
 }

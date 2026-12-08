@@ -1,0 +1,210 @@
+@page "/orders"
+@implements IDisposable
+@inject OrdersApiClient Api
+@* Режим InteractiveServer задано глобально в App.razor (<Routes @rendermode="InteractiveServer" />). *@
+
+<PageTitle>Замовлення</PageTitle>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h1 class="me-auto mb-0">Замовлення</h1>
+    <a class="btn btn-primary" href="/orders/new">+ Нове замовлення</a>
+</div>
+
+@* Пошук виконується на боці Api (query-параметр search), а не фільтрацією в UI. *@
+<form class="row g-2 mb-3" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+    <div class="col-sm-6 col-md-5">
+        <input class="form-control" placeholder="Пошук: клієнт, адреса, товар або ID" @bind="searchInput" />
+    </div>
+    <div class="col-auto">
+        <button class="btn btn-outline-secondary" type="submit">Знайти</button>
+        @if (!string.IsNullOrEmpty(search))
+        {
+            <button class="btn btn-link" type="button" @onclick="ClearSearchAsync">Скинути</button>
+        }
+    </div>
+</form>
+
+@if (!string.IsNullOrEmpty(Saved))
+{
+    <div class="alert alert-success py-2">Замовлення <code>@Saved</code> збережено.</div>
+}
+@if (notice is not null)
+{
+    <div class="alert alert-info py-2">@notice</div>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">
+        @error
+        <button class="btn btn-sm btn-outline-danger ms-2" @onclick="LoadAsync">Повторити</button>
+    </div>
+}
+else if (items is null)
+{
+    <p><em>Завантаження…</em></p>
+}
+else if (items.Count == 0)
+{
+    <p>@(string.IsNullOrEmpty(search) ? "Записів ще немає." : $"За запитом «{search}» нічого не знайдено.")</p>
+}
+else
+{
+    <table class="table table-hover align-middle">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Клієнт</th>
+                <th>Адреса</th>
+                <th class="text-end">Позицій</th>
+                <th class="text-end">Сума, грн</th>
+                <th>Дата</th>
+                <th>Статус</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var order in items)
+            {
+                <tr class="@(order.Id == Saved ? "table-success" : null)">
+                    <td><code>@order.Id</code></td>
+                    <td>@order.Customer</td>
+                    <td>@order.Address</td>
+                    <td class="text-end">@order.Lines.Count</td>
+                    <td class="text-end">@order.Price.ToString("N2")</td>
+                    <td>@(order.CreatedAt?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—")</td>
+                    <td>
+                        @if (order.IsConfirmed)
+                        {
+                            <span class="badge text-bg-success">Підтверджено</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-secondary">Чернетка</span>
+                        }
+                    </td>
+                    <td class="text-end text-nowrap">
+                        @if (pendingDeleteId == order.Id)
+                        {
+                            <span class="me-1">Видалити?</span>
+                            <button class="btn btn-sm btn-danger" disabled="@busy" @onclick="() => DeleteAsync(order.Id)">Так</button>
+                            <button class="btn btn-sm btn-outline-secondary" disabled="@busy" @onclick="() => pendingDeleteId = null">Ні</button>
+                        }
+                        else
+                        {
+                            <a class="btn btn-sm btn-outline-primary" href="@($"/orders/{order.Id}")">Редагувати</a>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => pendingDeleteId = order.Id">Видалити</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <div class="d-flex align-items-center gap-2">
+        <button class="btn btn-sm btn-outline-secondary" disabled="@(currentPage <= 1)" @onclick="() => GoToPageAsync(currentPage - 1)">‹ Назад</button>
+        <span>Сторінка @currentPage з @TotalPages (усього: @total)</span>
+        <button class="btn btn-sm btn-outline-secondary" disabled="@(currentPage >= TotalPages)" @onclick="() => GoToPageAsync(currentPage + 1)">Далі ›</button>
+    </div>
+}
+
+@code {
+    private const int PageSize = 10;
+
+    [SupplyParameterFromQuery] public string? Saved { get; set; }
+
+    private List<OrderModel>? items;
+    private int total;
+    private int currentPage = 1;
+    private string? search;
+    private string? searchInput;
+    private string? error;
+    private string? notice;
+    private string? pendingDeleteId;
+    private bool busy;
+
+  
+    private CancellationTokenSource? cts;
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        cts?.Cancel();
+        cts?.Dispose();
+        cts = new CancellationTokenSource();
+        var token = cts.Token;
+
+        error = null;
+        items = null;
+
+        try
+        {
+            var result = await Api.ListAsync(search, currentPage, PageSize, token);
+            if (token.IsCancellationRequested) return;
+
+            if (result.Ok && result.Value is not null)
+            {
+                items = result.Value.Items;
+                total = result.Value.Total;
+            }
+            else
+            {
+                error = result.Message;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+           
+        }
+    }
+
+    private Task SearchAsync()
+    {
+        search = searchInput?.Trim();
+        currentPage = 1;
+        notice = null;
+        return LoadAsync();
+    }
+
+    private Task ClearSearchAsync()
+    {
+        searchInput = search = null;
+        currentPage = 1;
+        return LoadAsync();
+    }
+
+    private Task GoToPageAsync(int target)
+    {
+        currentPage = Math.Clamp(target, 1, TotalPages);
+        return LoadAsync();
+    }
+
+    private async Task DeleteAsync(string id)
+    {
+        busy = true;
+        var result = await Api.DeleteAsync(id);
+        busy = false;
+        pendingDeleteId = null;
+
+        if (result.Ok || result.IsNotFound)
+        {
+            notice = result.Ok ? $"Замовлення {id} видалено." : result.Message;
+            Saved = null;
+            if (items is { Count: 1 } && currentPage > 1) currentPage--; // видалили останній запис на сторінці
+            await LoadAsync(); // оновлюємо список без перезавантаження сторінки
+        }
+        else
+        {
+            error = result.Message;
+        }
+    }
+
+    public void Dispose()
+    {
+        cts?.Cancel();
+        cts?.Dispose();
+    }
+}

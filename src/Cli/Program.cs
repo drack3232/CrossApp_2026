@@ -1,4 +1,3 @@
-﻿
 using System.Text;
 using Core;
 using Core.Domain;
@@ -10,8 +9,8 @@ using Cli.Notifications;
 using Core.Reports;
 using Core.Import;
 using Microsoft.EntityFrameworkCore;
-Console.OutputEncoding = Encoding.UTF8;
 
+Console.OutputEncoding = Encoding.UTF8;
 
 Cli.Configuration.RuntimeConfiguration runtime;
 
@@ -43,7 +42,7 @@ Console.WriteLine(
         : $"ApiKey: присутній, довжина {runtime.ApiKey.Length}"
 );
 
-if (Cli.Lab09Commands.TryHandle(args, runtime))
+if (await Cli.Lab09Commands.TryHandleAsync(args, runtime))
     return;
 
 string? reportCommand = args.FirstOrDefault(
@@ -51,7 +50,6 @@ string? reportCommand = args.FirstOrDefault(
 );
 
 //++3
-
 if (args.Length > 0 && args[0] == "import-json")
 {
     var jsonPath = args.Length > 1
@@ -69,34 +67,33 @@ if (args.Length > 0 && args[0] == "import-json")
     }
 
     Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
-    var options = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<Infrastructure.Persistence.AppDbContext>()
+    var options = new DbContextOptionsBuilder<Infrastructure.Persistence.AppDbContext>()
         .UseSqlite($"Data Source={dbPath}")
         .Options;
 
-    using var db = new Infrastructure.Persistence.AppDbContext(options);
-    db.Database.Migrate();
+    await using var db = new Infrastructure.Persistence.AppDbContext(options);
+    await db.Database.MigrateAsync();
 
     var jsonStore = new FileOrderStore(jsonPath);
     var efStore = new Infrastructure.EfOrderStore(db);
 
     var imported = 0;
     var skipped = 0;
-   foreach (var item in jsonStore.List())
-{
-    if (efStore.GetById(item.Id) is not null)
+    foreach (var item in await jsonStore.ListAsync())
     {
-        skipped++;
-        continue;
-    }
+        if (await efStore.GetByIdAsync(item.Id) is not null)
+        {
+            skipped++;
+            continue;
+        }
 
-    efStore.Add(item);
-    imported++;
-}
+        await efStore.AddAsync(item);
+        imported++;
+    }
 
     Console.WriteLine($"Імпорт завершено. Додано: {imported}, пропущено дублікатів: {skipped}.");
     return;
 }
-
 
 if (reportCommand is not null &&
     reportCommand.StartsWith("report-", StringComparison.Ordinal))
@@ -105,11 +102,11 @@ if (reportCommand is not null &&
 
     string reportDataPath = runtime.JsonStorePath;
 
-    IOrderStore reportStore = reportUseFile
+    IAsyncOrderStore reportStore = reportUseFile
         ? new FileOrderStore(reportDataPath)
         : new InMemoryOrderStore(SampleData.Orders());
 
-    var items = reportStore.List();
+    var items = await reportStore.ListAsync();
 
     Console.WriteLine($"Сховище: {reportStore.GetType().Name}");
     Console.WriteLine($"Замовлень: {items.Count}");
@@ -118,213 +115,215 @@ if (reportCommand is not null &&
     switch (reportCommand)
     {
         case "report-top":
-        {
-            Console.WriteLine("ТОП-5 клієнтів за сумою:");
-
-            var result = ReportService.TopCustomers(items, 5);
-
-            foreach (var row in result)
             {
-                Console.WriteLine(
-                    $"{row.Customer,-22} " +
-                    $"замовлень: {row.OrdersCount,2} | " +
-                    $"сума: {row.TotalAmount,10:F2}"
-                );
-            }
+                Console.WriteLine("ТОП-5 клієнтів за сумою:");
 
-            break;
-        }
+                var result = ReportService.TopCustomers(items, 5);
+
+                foreach (var row in result)
+                {
+                    Console.WriteLine(
+                        $"{row.Customer,-22} " +
+                        $"замовлень: {row.OrdersCount,2} | " +
+                        $"сума: {row.TotalAmount,10:F2}"
+                    );
+                }
+
+                break;
+            }
 
         case "report-high":
-        {
-            const decimal threshold = 2000m;
-
-            Console.WriteLine(
-                $"Замовлення дорожче {threshold:F2}:"
-            );
-
-            var result = ReportService.ExpensiveOrders(
-                items,
-                threshold
-            );
-
-            foreach (var row in result)
             {
+                const decimal threshold = 2000m;
+
                 Console.WriteLine(
-                    $"{row.Id,-12} " +
-                    $"{row.Customer,-22} " +
-                    $"{row.Total,10:F2} | " +
-                    $"Підтверджено: {row.IsConfirmed}"
+                    $"Замовлення дорожче {threshold:F2}:"
                 );
-            }
 
-            Console.WriteLine(
-                $"Знайдено: {result.Count}"
-            );
-
-            Console.WriteLine(
-                "Порожнє джерело: " +
-                ReportService.ExpensiveOrders(
-                    Array.Empty<Order>(),
+                var result = ReportService.ExpensiveOrders(
+                    items,
                     threshold
-                ).Count
-            );
+                );
 
-            break;
-        }
+                foreach (var row in result)
+                {
+                    Console.WriteLine(
+                        $"{row.Id,-12} " +
+                        $"{row.Customer,-22} " +
+                        $"{row.Total,10:F2} | " +
+                        $"Підтверджено: {row.IsConfirmed}"
+                    );
+                }
+
+                Console.WriteLine(
+                    $"Знайдено: {result.Count}"
+                );
+
+                Console.WriteLine(
+                    "Порожнє джерело: " +
+                    ReportService.ExpensiveOrders(
+                        Array.Empty<Order>(),
+                        threshold
+                    ).Count
+                );
+
+                break;
+            }
 
         case "report-groups":
-        {
-            Console.WriteLine("Групування за статусом:");
-
-            var result = ReportService.ByStatus(items);
-
-            foreach (var group in result)
             {
-                Console.WriteLine(
-                    $"{group.Status,-20} " +
-                    $"замовлень: {group.OrdersCount,3} | " +
-                    $"сума: {group.TotalAmount,10:F2}"
-                );
+                Console.WriteLine("Групування за статусом:");
+
+                var result = ReportService.ByStatus(items);
+
+                foreach (var group in result)
+                {
+                    Console.WriteLine(
+                        $"{group.Status,-20} " +
+                        $"замовлень: {group.OrdersCount,3} | " +
+                        $"сума: {group.TotalAmount,10:F2}"
+                    );
+                }
+
+                break;
             }
 
-            break;
-        }
-
         case "report-sum":
-        {
-            var totals = ReportService.Totals(items);
+            {
+                var totals = ReportService.Totals(items);
 
-            Console.WriteLine("Загальна статистика:");
-            Console.WriteLine($"Замовлень: {totals.OrdersCount}");
-            Console.WriteLine($"Загальна сума: {totals.TotalAmount:F2}");
-            Console.WriteLine($"Середній чек: {totals.AverageAmount:F2}");
-            Console.WriteLine($"Максимальне замовлення: {totals.MaxAmount:F2}");
+                Console.WriteLine("Загальна статистика:");
+                Console.WriteLine($"Замовлень: {totals.OrdersCount}");
+                Console.WriteLine($"Загальна сума: {totals.TotalAmount:F2}");
+                Console.WriteLine($"Середній чек: {totals.AverageAmount:F2}");
+                Console.WriteLine($"Максимальне замовлення: {totals.MaxAmount:F2}");
 
-            var empty = ReportService.Totals(
-                Array.Empty<Order>()
-            );
+                var empty = ReportService.Totals(
+                    Array.Empty<Order>()
+                );
 
-            Console.WriteLine(
-                $"Порожнє джерело: " +
-                $"кількість={empty.OrdersCount}, " +
-                $"середнє={empty.AverageAmount:F2}, " +
-                $"максимум={empty.MaxAmount:F2}"
-            );
+                Console.WriteLine(
+                    $"Порожнє джерело: " +
+                    $"кількість={empty.OrdersCount}, " +
+                    $"середнє={empty.AverageAmount:F2}, " +
+                    $"максимум={empty.MaxAmount:F2}"
+                );
 
-            break;
-        }
+                break;
+            }
 
         case "report-deferred":
-        {
-            var demo = ReportService.DeferredDemo(items);
+            {
+                var demo = ReportService.DeferredDemo(items);
 
-            Console.WriteLine("Демонстрація відкладеного виконання:");
-            Console.WriteLine($"До додавання: {demo.Before}");
-            Console.WriteLine($"Після додавання: {demo.After}");
-            Console.WriteLine(
-                $"Знімок після Clear: {demo.SnapshotAfterClear}"
-            );
-            Console.WriteLine(
-                $"Запит після Clear: {demo.QueryAfterClear}"
-            );
+                Console.WriteLine("Демонстрація відкладеного виконання:");
+                Console.WriteLine($"До додавання: {demo.Before}");
+                Console.WriteLine($"Після додавання: {demo.After}");
+                Console.WriteLine(
+                    $"Знімок після Clear: {demo.SnapshotAfterClear}"
+                );
+                Console.WriteLine(
+                    $"Запит після Clear: {demo.QueryAfterClear}"
+                );
 
-            break;
-        }
-         case "report-join":
-{
-    Console.WriteLine("GroupJoin: клієнти та їхні замовлення");
+                break;
+            }
 
-    var customers = new[]
-    {
-        "Геральт з Рівії",
-        "Лютик",
-        "Йеннефер",
-        "Клієнт 4",
-        "Клієнт без замовлень"
-    };
+        case "report-join":
+            {
+                Console.WriteLine("GroupJoin: клієнти та їхні замовлення");
 
-    var result = ReportService.CustomersWithOrders(
-        customers,
-        items
-    );
+                var customers = new[]
+                {
+                "Геральт з Рівії",
+                "Лютик",
+                "Йеннефер",
+                "Клієнт 4",
+                "Клієнт без замовлень"
+            };
 
-    foreach (var row in result)
-    {
-        Console.WriteLine(
-            $"{row.Customer,-24} | " +
-            $"замовлень: {row.OrdersCount,3} | " +
-            $"сума: {row.TotalAmount,10:F2}"
-        );
-    }
+                var result = ReportService.CustomersWithOrders(
+                    customers,
+                    items
+                );
 
-    break;
-}
+                foreach (var row in result)
+                {
+                    Console.WriteLine(
+                        $"{row.Customer,-24} | " +
+                        $"замовлень: {row.OrdersCount,3} | " +
+                        $"сума: {row.TotalAmount,10:F2}"
+                    );
+                }
 
-case "report-top-orders":
-{
-    Console.WriteLine("ТОП-5 замовлень за сумою:");
+                break;
+            }
 
-    var result = ReportService.TopOrders(items, 5);
+        case "report-top-orders":
+            {
+                Console.WriteLine("ТОП-5 замовлень за сумою:");
 
-    foreach (var row in result)
-    {
-        Console.WriteLine(
-            $"{row.Id,-12} | " +
-            $"{row.Customer,-22} | " +
-            $"{row.Total,10:F2}"
-        );
-    }
+                var result = ReportService.TopOrders(items, 5);
 
-    break;
-}
+                foreach (var row in result)
+                {
+                    Console.WriteLine(
+                        $"{row.Id,-12} | " +
+                        $"{row.Customer,-22} | " +
+                        $"{row.Total,10:F2}"
+                    );
+                }
 
-case "report-query":
-{
-    Console.WriteLine("LINQ Query Syntax:");
+                break;
+            }
 
-    var result = ReportService.ByStatusQuerySyntax(items);
+        case "report-query":
+            {
+                Console.WriteLine("LINQ Query Syntax:");
 
-    foreach (var row in result)
-    {
-        Console.WriteLine(
-            $"{row.Status,-20} | " +
-            $"замовлень: {row.OrdersCount,3} | " +
-            $"сума: {row.TotalAmount,10:F2}"
-        );
-    }
+                var result = ReportService.ByStatusQuerySyntax(items);
 
-    var methodResult = ReportService.ByStatus(items);
+                foreach (var row in result)
+                {
+                    Console.WriteLine(
+                        $"{row.Status,-20} | " +
+                        $"замовлень: {row.OrdersCount,3} | " +
+                        $"сума: {row.TotalAmount,10:F2}"
+                    );
+                }
 
-    Console.WriteLine(
-        "Результати збігаються: " +
-        result.SequenceEqual(methodResult)
-    );
+                var methodResult = ReportService.ByStatus(items);
 
-    break;
-}
+                Console.WriteLine(
+                    "Результати збігаються: " +
+                    result.SequenceEqual(methodResult)
+                );
 
-case "report-bench":
-{
-    Console.WriteLine("Порівняння LINQ на 100 000 записів:");
+                break;
+            }
 
-    var result = ReportBenchmarks.Compare(100_000);
+        case "report-bench":
+            {
+                Console.WriteLine("Порівняння LINQ на 100 000 записів:");
 
-    Console.WriteLine($"Кількість: {result.Records}");
-    Console.WriteLine($"Контрольна сума: {result.Sum:F2}");
+                var result = ReportBenchmarks.Compare(100_000);
 
-    Console.WriteLine(
-        $"Без проміжного ToList: " +
-        $"{result.WithoutListMs:F3} мс"
-    );
+                Console.WriteLine($"Кількість: {result.Records}");
+                Console.WriteLine($"Контрольна сума: {result.Sum:F2}");
 
-    Console.WriteLine(
-        $"Із проміжним ToList: " +
-        $"{result.WithListMs:F3} мс"
-    );
+                Console.WriteLine(
+                    $"Без проміжного ToList: " +
+                    $"{result.WithoutListMs:F3} мс"
+                );
 
-    break;
-}
+                Console.WriteLine(
+                    $"Із проміжним ToList: " +
+                    $"{result.WithListMs:F3} мс"
+                );
+
+                break;
+            }
+
         default:
             Console.WriteLine(
                 "Доступні команди: report-top | report-high | " +
@@ -336,23 +335,21 @@ case "report-bench":
     return;
 }
 
-
-
 if (args.Contains("--import-stream"))
 {
     int streamIndex = Array.IndexOf(args, "--import-stream");
 
     string streamPath =
-    streamIndex + 1 < args.Length &&
-    !args[streamIndex + 1].StartsWith("--")
-        ? args[streamIndex + 1]
-        : Path.Combine(
-            Directory.GetCurrentDirectory(),
-            "data",
-            "order-lines-lab08.json"
-        );
+        streamIndex + 1 < args.Length &&
+        !args[streamIndex + 1].StartsWith("--")
+            ? args[streamIndex + 1]
+            : Path.Combine(
+                Directory.GetCurrentDirectory(),
+                "data",
+                "order-lines-lab08.json"
+            );
 
-  string streamStorePath = runtime.JsonStorePath;
+    string streamStorePath = runtime.JsonStorePath;
 
     int ReadNumber(string option, int fallback)
     {
@@ -383,8 +380,7 @@ if (args.Contains("--import-stream"))
         return;
     }
 
-
-    IOrderStore streamStore = args.Contains("--file")
+    IAsyncOrderStore streamStore = args.Contains("--file")
         ? new FileOrderStore(streamStorePath)
         : new InMemoryOrderStore(SampleData.Orders());
 
@@ -458,7 +454,6 @@ if (args.Contains("--import-stream"))
     return;
 }
 
-
 if (args.Contains("--import"))
 {
     int importIndex = Array.IndexOf(args, "--import");
@@ -481,7 +476,7 @@ if (args.Contains("--import"))
         "orders.json"
     );
 
-    IOrderStore importStore = importUseFile
+    IAsyncOrderStore importStore = importUseFile
         ? new FileOrderStore(storePath)
         : new InMemoryOrderStore(SampleData.Orders());
 
@@ -543,7 +538,6 @@ if (args.Contains("--import"))
     return;
 }
 
-
 Console.WriteLine("Сценарій 1: успіх");
 
 Order order = Order.Create("O-001", "Відьмак", "Каер Морген", "Терміново");
@@ -577,8 +571,8 @@ bool useFile = args.Contains("--file");
 
 string dataPath = runtime.JsonStorePath;
 
-//DI manuale
-IOrderStore store = useFile
+// DI manuale
+IAsyncOrderStore store = useFile
     ? new FileOrderStore(dataPath)
     : new InMemoryOrderStore(SampleData.Orders());
 
@@ -602,25 +596,20 @@ else if (args.Contains("--notify-file"))
 
 var service = new OrderService(store, notificationSink);
 
-
 Console.WriteLine($"Сховище: {store.GetType().Name}");
-Console.WriteLine($"Початкова кількість: {service.All().Count}");
+Console.WriteLine($"Початкова кількість: {(await service.AllAsync()).Count}");
 
-
-var created = service.CreateOrder(
+var created = await service.CreateOrderAsync(
     Guid.NewGuid().ToString("N")[..8],
     "Arthas",
     "lviv"
 );
 
+await service.AddLineAsync(created.Id, "Tesla Model 3", 18000m, 1);
 
-service.AddLine(created.Id, "Tesla Model 3", 18000m, 1);
+await service.ConfirmAsync(created.Id);
 
-
-service.Confirm(created.Id);
-
-
-var found = service.Find(created.Id);
+var found = await service.FindAsync(created.Id);
 
 if (found != null)
 {
@@ -635,17 +624,15 @@ if (found != null)
     }
 }
 
-
 Console.WriteLine("\nСписок усіх замовлень:");
 
-foreach (var item in service.All())
+foreach (var item in await service.AllAsync())
 {
     Console.WriteLine(item);
 }
 
-
-TryDo("Неіснуючий ID",
-    () => service.Confirm("UNKNOWN-ID"));
+await TryDoAsync("Неіснуючий ID",
+    () => service.ConfirmAsync("UNKNOWN-ID"));
 
 string logPath = Path.Combine(
     AppContext.BaseDirectory,
@@ -678,13 +665,13 @@ int changes = 0;
 
 service.Changed += (_, _) => changes++;
 
-var created6 = service.CreateOrder(
+var created6 = await service.CreateOrderAsync(
     "L6-" + Guid.NewGuid().ToString("N")[..8],
     "Цірі",
     "Каер Морхен"
 );
 
-service.AddLine(
+await service.AddLineAsync(
     created6.Id,
     "Срібний меч",
     1500m,
@@ -692,13 +679,13 @@ service.AddLine(
 );
 
 //+
-service.Confirm(created6.Id);
+await service.ConfirmAsync(created6.Id);
 
 Console.WriteLine($"Подій отримано: {changes}");
 
-TryDo(
+await TryDoAsync(
     "Неіснуючий ID",
-    () => service.Confirm("UNKNOWN-ID")
+    () => service.ConfirmAsync("UNKNOWN-ID")
 );
 
 Console.WriteLine($"Подій після помилки: {changes}");
@@ -707,7 +694,7 @@ service.Changed -= OnOrderChanged;
 
 Console.WriteLine("\nПісля відписки:");
 
-var afterUnsubscribe = service.CreateOrder(
+var afterUnsubscribe = await service.CreateOrderAsync(
     "L6-" + Guid.NewGuid().ToString("N")[..8],
     "Лютик",
     "Оксенфурт"
@@ -721,7 +708,7 @@ Console.WriteLine($"Подій отримано: {changes}");
 
 Console.WriteLine("\nЗамовлення із сумою менше 1000:");
 
-var filteredOrders = service.FindAll(
+var filteredOrders = await service.FindAllAsync(
     o => o.Total < 1000m
 );
 
@@ -729,8 +716,6 @@ foreach (var item in filteredOrders)
 {
     Console.WriteLine(item);
 }
-
-
 
 //+2
 string csvPath = Path.Combine(
@@ -743,7 +728,6 @@ Directory.CreateDirectory(
     Path.GetDirectoryName(csvPath)!
 );
 
-
 File.WriteAllLines(csvPath, new[]
 {
     "id;customer;address;price;comment",
@@ -751,7 +735,6 @@ File.WriteAllLines(csvPath, new[]
     "O-602;;Новіград;100.00;Без імені",
     "O-603;Лютик;Оксенфурт;-50.00;Некоректна ціна"
 });
-
 
 var importResult = Core.Import.OrderCsvImporter.Load(
     csvPath,
@@ -766,12 +749,28 @@ Console.WriteLine(
     $"Помилок імпорту: {importResult.Errors.Count}"
 );
 
-
 static void TryDo(string title, Action action)
 {
     try
     {
         action();
+        Console.WriteLine(
+            $" {title}: виняток НЕ спрацював — інваріант відсутній!"
+        );
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine(
+            $" {title}: {ex.GetType().Name} - {ex.Message}"
+        );
+    }
+}
+
+static async Task TryDoAsync(string title, Func<Task> action)
+{
+    try
+    {
+        await action();
         Console.WriteLine(
             $" {title}: виняток НЕ спрацював — інваріант відсутній!"
         );

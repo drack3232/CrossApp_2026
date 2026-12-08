@@ -7,12 +7,13 @@ public record OrderDto(
     decimal Price,
     string? Comment = null,
     List<OrderLineDto>? Lines = null,
-    bool IsConfirmed = false
+    bool IsConfirmed = false,
+      DateTimeOffset? CreatedAt = null
     );
-    
-    public record OrderLineDto(
-    string ProductId,
-    string Name,
-    decimal Price,
-    int Quantity
+
+public record OrderLineDto(
+string ProductId,
+string Name,
+decimal Price,
+int Quantity
 );

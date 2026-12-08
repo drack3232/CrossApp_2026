@@ -1,7 +1,7 @@
 using Api.Endpoints;
 using Api.Infrastructure;
 using Api.Validators;
-using Core.Abstractions; // або using Core;
+using Core.Abstractions;
 using FluentValidation;
 using Infrastructure;
 using Infrastructure.Persistence;
@@ -11,22 +11,29 @@ using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var raw = builder.Configuration.GetConnectionString("AppDb") ?? "Data Source=data/app.db";
+var csb = new SqliteConnectionStringBuilder(raw);
+if (!Path.IsPathRooted(csb.DataSource))
+{
+    var full = Path.Combine(builder.Environment.ContentRootPath, csb.DataSource);
+    Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+    csb.DataSource = full;
+}
+
+builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite(csb.ConnectionString));
+builder.Services.AddScoped<IAsyncOrderStore, EfOrderStore>();
+
 builder.Services.AddOpenApi();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddValidatorsFromAssemblyContaining<SaveOrderRequestValidator>();
 
-var rawConnectionString = builder.Configuration.GetConnectionString("AppDb") ?? "Data Source=data/app.db";
-var csb = new SqliteConnectionStringBuilder(rawConnectionString);
-if (!Path.IsPathRooted(csb.DataSource))
-{
-    var fullPath = Path.Combine(builder.Environment.ContentRootPath, csb.DataSource);
-    Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-    csb.DataSource = fullPath;
-}
-
-builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(csb.ConnectionString));
-builder.Services.AddScoped<IOrderStore, EfOrderStore>();
+const string WebCorsPolicy = "web";
+var webOrigin = builder.Configuration["Cors:WebOrigin"] ?? "http://localhost:5090";
+builder.Services.AddCors(options => options.AddPolicy(WebCorsPolicy, policy => policy
+    .WithOrigins(webOrigin)
+    .AllowAnyHeader()
+    .AllowAnyMethod()));
 
 var app = builder.Build();
 
@@ -34,19 +41,11 @@ using (var scope = app.Services.CreateScope())
 {
     if (app.Environment.IsDevelopment())
     {
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
-    }
-}
-
-using (var scope = app.Services.CreateScope())
-{
-    if (app.Environment.IsDevelopment())
-    {
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        db.Database.Migrate();
+        await db.Database.MigrateAsync();
 
-        var store = scope.ServiceProvider.GetRequiredService<IOrderStore>();
-        DbSeeder.Seed(db, store);
+        var store = scope.ServiceProvider.GetRequiredService<IAsyncOrderStore>();
+        await DbSeeder.SeedAsync(db, store);
     }
 }
 
@@ -59,8 +58,11 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference();
 }
 
+app.UseCors(WebCorsPolicy);
+
 app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" }));
 app.MapOrders();
+
 
 app.Run();
 

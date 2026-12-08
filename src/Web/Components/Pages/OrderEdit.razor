@@ -1,0 +1,247 @@
+@page "/orders/new"
+@page "/orders/{Id}"
+@inject OrdersApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>@(IsNew ? "Нове замовлення" : $"Замовлення {Id}")</PageTitle>
+
+<h1>@(IsNew ? "Нове замовлення" : $"Редагування замовлення {Id}")</h1>
+
+@if (loadError is not null)
+{
+    <div class="alert @(notFound ? "alert-warning" : "alert-danger")">@loadError</div>
+    <a href="/orders">← До списку замовлень</a>
+}
+else if (model is null || editContext is null)
+{
+    <p><em>Завантаження…</em></p>
+}
+else
+{
+    @if (!IsNew)
+    {
+        <p class="text-muted">
+            Створено: @(model.CreatedAt?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—") ·
+            Сума за даними сервера: <strong>@model.Price.ToString("N2") грн</strong>
+        </p>
+    }
+
+    <EditForm EditContext="editContext" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => submitMessage = null">
+        @if (clientValidation)
+        {
+            <DataAnnotationsValidator />
+        }
+
+        @if (submitMessage is not null)
+        {
+            <div class="alert alert-danger">
+                <strong>@submitMessage</strong>
+                @if (hasServerErrors)
+                {
+                    <ValidationSummary class="mb-0 mt-2" />
+                }
+            </div>
+        }
+
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="customer">Клієнт</label>
+                <InputText id="customer" class="form-control" @bind-Value="model.Customer" />
+                <ValidationMessage For="() => model.Customer" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="address">Адреса доставки</label>
+                <InputText id="address" class="form-control" @bind-Value="model.Address" />
+                <ValidationMessage For="() => model.Address" />
+            </div>
+            <div class="col-12">
+                <label class="form-label" for="comment">Коментар</label>
+                <InputTextArea id="comment" class="form-control" rows="2" @bind-Value="model.Comment" />
+                <ValidationMessage For="() => model.Comment" />
+            </div>
+            <div class="col-12">
+                <div class="form-check">
+                    <InputCheckbox id="confirmed" class="form-check-input" @bind-Value="model.IsConfirmed" />
+                    <label class="form-check-label" for="confirmed">Підтверджене замовлення</label>
+                </div>
+            </div>
+        </div>
+
+        <h2 class="h5 mt-4">Позиції</h2>
+        <table class="table table-sm align-top">
+            <thead>
+                <tr>
+                    <th style="width: 18%">ID товару</th>
+                    <th>Назва</th>
+                    <th style="width: 15%">Ціна, грн</th>
+                    <th style="width: 12%">К-сть</th>
+                    <th style="width: 1%"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var line in model.Lines)
+                {
+                    <tr @key="line">
+                        <td>
+                            <InputText class="form-control form-control-sm" @bind-Value="line.ProductId" />
+                            <ValidationMessage For="() => line.ProductId" />
+                        </td>
+                        <td>
+                            <InputText class="form-control form-control-sm" @bind-Value="line.Name" />
+                            <ValidationMessage For="() => line.Name" />
+                        </td>
+                        <td>
+                            <InputNumber class="form-control form-control-sm" @bind-Value="line.Price" />
+                            <ValidationMessage For="() => line.Price" />
+                        </td>
+                        <td>
+                            <InputNumber class="form-control form-control-sm" @bind-Value="line.Quantity" />
+                            <ValidationMessage For="() => line.Quantity" />
+                        </td>
+                        <td>
+                            <button type="button" class="btn btn-sm btn-outline-danger" title="Прибрати позицію"
+                                    @onclick="() => RemoveLine(line)">✕</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (model.Lines.Count == 0)
+        {
+            <p class="text-muted">Позицій ще немає.</p>
+        }
+        <ValidationMessage For="() => model.Lines" />
+        <button type="button" class="btn btn-sm btn-outline-secondary mb-4" @onclick="AddLine">+ Додати позицію</button>
+
+        <div class="d-flex flex-wrap align-items-center gap-3 border-top pt-3">
+            <button type="submit" class="btn btn-primary" disabled="@saving">
+                @(saving ? "Збереження…" : IsNew ? "Створити" : "Зберегти")
+            </button>
+            <a class="btn btn-outline-secondary" href="/orders">Скасувати</a>
+
+            @* Перемикач для захисту: показує, що Api перевіряє дані незалежно від клієнта. *@
+            <div class="form-check form-switch ms-auto">
+                <input class="form-check-input" type="checkbox" id="clientValidation"
+                       checked="@clientValidation" @onchange="ToggleClientValidation" />
+                <label class="form-check-label small" for="clientValidation">Клієнтська валідація</label>
+            </div>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+
+    private bool IsNew => string.IsNullOrEmpty(Id);
+
+    private OrderModel? model;
+    private EditContext? editContext;
+    private ValidationMessageStore? serverErrors;
+
+    private string? loadError;
+    private bool notFound;
+    private string? submitMessage;
+    private bool hasServerErrors;
+    private bool saving;
+    private bool clientValidation = true;
+
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        notFound = false;
+        submitMessage = null;
+        model = null;
+
+        if (IsNew)
+        {
+            Attach(new OrderModel { Lines = [new OrderLineModel()] });
+            return;
+        }
+
+        var result = await Api.FindAsync(Id!);
+        if (result.Ok && result.Value is not null)
+        {
+            Attach(result.Value);
+        }
+        else
+        {
+            notFound = result.IsNotFound;
+            loadError = result.IsNotFound ? $"Замовлення «{Id}» не знайдено (404)." : result.Message;
+        }
+    }
+
+    private void Attach(OrderModel m)
+    {
+        if (editContext is not null)
+            editContext.OnFieldChanged -= ClearServerErrorForField;
+
+        model = m;
+        editContext = new EditContext(m);
+        serverErrors = new ValidationMessageStore(editContext);
+        editContext.OnFieldChanged += ClearServerErrorForField;
+        hasServerErrors = false;
+    }
+
+  
+    private void ClearServerErrorForField(object? sender, FieldChangedEventArgs e)
+    {
+        serverErrors?.Clear(e.FieldIdentifier);
+        editContext?.NotifyValidationStateChanged();
+    }
+
+    private void ClearServerErrors()
+    {
+        serverErrors?.Clear();
+        hasServerErrors = false;
+        editContext?.NotifyValidationStateChanged();
+    }
+
+    private void AddLine()
+    {
+        model!.Lines.Add(new OrderLineModel());
+        ClearServerErrors(); 
+    }
+
+    private void RemoveLine(OrderLineModel line)
+    {
+        model!.Lines.Remove(line);
+        ClearServerErrors();
+    }
+
+    private void ToggleClientValidation(ChangeEventArgs e)
+    {
+        clientValidation = e.Value is true;
+        Attach(model!);
+        submitMessage = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        ClearServerErrors();
+        submitMessage = null;
+        saving = true;
+
+        var result = IsNew ? await Api.CreateAsync(model!) : await Api.UpdateAsync(model!);
+        saving = false;
+
+        if (result.Ok)
+        {
+            var id = result.Value?.Id ?? model!.Id;
+            Nav.NavigateTo($"/orders?saved={Uri.EscapeDataString(id)}");
+            return;
+        }
+
+        submitMessage = result.Message;
+
+        if (result.Errors is { Count: > 0 } errors)
+        {
+            var unbound = ServerValidation.Apply(serverErrors!, model!, errors);
+            foreach (var message in unbound)
+                serverErrors!.Add(new FieldIdentifier(model!, string.Empty), message);
+
+            hasServerErrors = true;
+            editContext!.NotifyValidationStateChanged();
+        }
+    }
+}

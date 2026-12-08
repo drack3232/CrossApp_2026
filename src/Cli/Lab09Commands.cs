@@ -9,9 +9,10 @@ namespace Cli;
 
 public static class Lab09Commands
 {
-    public static bool TryHandle(
+    public static async Task<bool> TryHandleAsync(
         string[] args,
-        RuntimeConfiguration runtime)
+        RuntimeConfiguration runtime,
+        CancellationToken ct = default)
     {
         string? command = args.FirstOrDefault(
             a => a is "export" or "import-all"
@@ -20,22 +21,20 @@ public static class Lab09Commands
         if (command is null)
             return false;
 
-    // IOrderDataFormat format = new JsonOrderDataFormat();
-
-    IOrderDataFormat format =
-    runtime.Options.Storage.Format.ToLowerInvariant() switch
-    {
-        "csv" => new CsvOrderDataFormat(),
-        "json" => new JsonOrderDataFormat(),
-        _ => throw new ArgumentException("Невідомий формат.")
-    };
+        IOrderDataFormat format =
+            runtime.Options.Storage.Format.ToLowerInvariant() switch
+            {
+                "csv" => new CsvOrderDataFormat(),
+                "json" => new JsonOrderDataFormat(),
+                _ => throw new ArgumentException("Невідомий формат.")
+            };
 
         try
         {
             if (command == "export")
             {
                 IReadOnlyList<Order> orders = args.Contains("--file")
-                    ? new FileOrderStore(runtime.JsonStorePath).List()
+                    ? await new FileOrderStore(runtime.JsonStorePath).ListAsync(ct)
                     : SampleData.Orders();
 
                 format.Export(runtime.DataFilePath, orders);
@@ -49,7 +48,7 @@ public static class Lab09Commands
                 var orders = format.Import(runtime.DataFilePath);
 
                 var store = new InMemoryOrderStore(orders);
-                var imported = store.List();
+                var imported = await store.ListAsync(ct);
 
                 Console.WriteLine(
                     $"Імпортовано {imported.Count} замовлень."
