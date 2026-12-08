@@ -1,14 +1,16 @@
+using System.Globalization;
 using System.Text;
-using Core;
-using Core.Domain;
-using Core.Abstractions;
-using Core.Storage;
-using Core.Services;
-using Core.Events;
 using Cli.Notifications;
+using Core;
+using Core.Abstractions;
+using Core.Domain;
+using Core.Events;
 using Core.Reports;
-using Core.Import;
-using Microsoft.EntityFrameworkCore;
+using Core.Services;
+using Core.Storage;
+using Infrastructure;
+using Infrastructure.Files;
+using Infrastructure.Import;
 
 Console.OutputEncoding = Encoding.UTF8;
 
@@ -49,7 +51,6 @@ string? reportCommand = args.FirstOrDefault(
     a => !a.StartsWith("--", StringComparison.Ordinal)
 );
 
-//++3
 if (args.Length > 0 && args[0] == "import-json")
 {
     var jsonPath = args.Length > 1
@@ -66,16 +67,10 @@ if (args.Length > 0 && args[0] == "import-json")
         return;
     }
 
-    Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
-    var options = new DbContextOptionsBuilder<Infrastructure.Persistence.AppDbContext>()
-        .UseSqlite($"Data Source={dbPath}")
-        .Options;
-
-    await using var db = new Infrastructure.Persistence.AppDbContext(options);
-    await db.Database.MigrateAsync();
+    await using var db = InfrastructureSetup.OpenSqlite(dbPath);
 
     var jsonStore = new FileOrderStore(jsonPath);
-    var efStore = new Infrastructure.EfOrderStore(db);
+    var efStore = new EfOrderStore(db);
 
     var imported = 0;
     var skipped = 0;
@@ -341,7 +336,7 @@ if (args.Contains("--import-stream"))
 
     string streamPath =
         streamIndex + 1 < args.Length &&
-        !args[streamIndex + 1].StartsWith("--")
+        !args[streamIndex + 1].StartsWith("--", StringComparison.Ordinal)
             ? args[streamIndex + 1]
             : Path.Combine(
                 Directory.GetCurrentDirectory(),
@@ -359,7 +354,7 @@ if (args.Contains("--import-stream"))
             return fallback;
 
         if (index + 1 >= args.Length ||
-            !int.TryParse(args[index + 1], out int value) ||
+            !int.TryParse(args[index + 1], CultureInfo.InvariantCulture, out int value) ||
             value < 0)
         {
             throw new ArgumentException(
@@ -460,7 +455,7 @@ if (args.Contains("--import"))
 
     string importPath =
         importIndex + 1 < args.Length &&
-        !args[importIndex + 1].StartsWith("--")
+        !args[importIndex + 1].StartsWith("--", StringComparison.Ordinal)
             ? args[importIndex + 1]
             : Path.Combine(
                 Directory.GetCurrentDirectory(),
@@ -571,12 +566,10 @@ bool useFile = args.Contains("--file");
 
 string dataPath = runtime.JsonStorePath;
 
-// DI manuale
 IAsyncOrderStore store = useFile
     ? new FileOrderStore(dataPath)
     : new InMemoryOrderStore(SampleData.Orders());
 
-//+1
 string notificationPath = Path.Combine(
     AppContext.BaseDirectory,
     "logs",
@@ -678,7 +671,6 @@ await service.AddLineAsync(
     1
 );
 
-//+
 await service.ConfirmAsync(created6.Id);
 
 Console.WriteLine($"Подій отримано: {changes}");
@@ -717,7 +709,6 @@ foreach (var item in filteredOrders)
     Console.WriteLine(item);
 }
 
-//+2
 string csvPath = Path.Combine(
     AppContext.BaseDirectory,
     "data",
@@ -728,15 +719,17 @@ Directory.CreateDirectory(
     Path.GetDirectoryName(csvPath)!
 );
 
-File.WriteAllLines(csvPath, new[]
-{
+string[] csvSample =
+[
     "id;customer;address;price;comment",
     "O-601;Цірі;Каер Морхен;1500.00;Терміново",
     "O-602;;Новіград;100.00;Без імені",
     "O-603;Лютик;Оксенфурт;-50.00;Некоректна ціна"
-});
+];
 
-var importResult = Core.Import.OrderCsvImporter.Load(
+File.WriteAllLines(csvPath, csvSample);
+
+var importResult = OrderCsvImporter.Load(
     csvPath,
     message => Console.WriteLine($"Пропущено: {message}")
 );

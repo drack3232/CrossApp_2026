@@ -3,12 +3,11 @@ using Core.Abstractions;
 using Core.Domain;
 using Core.Dto;
 using Core.Events;
-using Core.Import;
 using Core.Services;
 using Core.Storage;
-using Xunit;
+using Infrastructure.Import;
 
-namespace Core.Tests;
+namespace Infrastructure.Tests;
 
 public class StreamingImportTests
 {

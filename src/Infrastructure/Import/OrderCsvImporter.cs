@@ -1,16 +1,18 @@
 using System.Globalization;
 using Core.Dto;
 
-namespace Core.Import;
+namespace Infrastructure.Import;
+
+public sealed record OrderCsvRecord(string Id, string Customer, string Address, decimal Price, string? Comment = null);
 
 public static class OrderCsvImporter
 {
     private const char Separator = ';';
 
-    public static ImportResult<OrderDto> Load(string path,
+    public static ImportResult<OrderCsvRecord> Load(string path,
     Action<string>? onSkipped = null)
     {
-        var items = new List<OrderDto>();
+        var items = new List<OrderCsvRecord>();
         var errors = new List<string>();
         string[] lines = File.ReadAllLines(path);
 
@@ -40,7 +42,7 @@ public static class OrderCsvImporter
             }
         }
 
-        return new ImportResult<OrderDto>(items, errors);
+        return new ImportResult<OrderCsvRecord>(items, errors);
     }
 
     private static ParseOutcome ParseLine(string line)
@@ -59,16 +61,16 @@ public static class OrderCsvImporter
                 => new ParseFailed($"ціна '{priceStr}' не є невід'ємним числом"),
 
             [var id, var customer, var address, var priceStr]
-                => new ParseOk(new OrderDto(id, customer, address, decimal.Parse(priceStr, CultureInfo.InvariantCulture))),
+                => new ParseOk(new OrderCsvRecord(id, customer, address, decimal.Parse(priceStr, CultureInfo.InvariantCulture))),
 
             [var id, var customer, var address, var priceStr, var comment]
-                => new ParseOk(new OrderDto(id, customer, address, decimal.Parse(priceStr, CultureInfo.InvariantCulture), string.IsNullOrWhiteSpace(comment) ? null : comment)),
+                => new ParseOk(new OrderCsvRecord(id, customer, address, decimal.Parse(priceStr, CultureInfo.InvariantCulture), string.IsNullOrWhiteSpace(comment) ? null : comment)),
 
             _ => new ParseFailed($"занадто багато колонок: {parts.Length}")
         };
     }
 
     private abstract record ParseOutcome;
-    private sealed record ParseOk(OrderDto Value) : ParseOutcome;
+    private sealed record ParseOk(OrderCsvRecord Value) : ParseOutcome;
     private sealed record ParseFailed(string Reason) : ParseOutcome;
 }

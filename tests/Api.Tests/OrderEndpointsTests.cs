@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using Api.Contracts;
-using Core.Dto;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Api.Tests;
@@ -24,7 +23,7 @@ public sealed class OrderEndpointsTests(WebApplicationFactory<Program> factory)
             ],
             IsConfirmed: false);
 
-        var postResponse = await _client.PostAsJsonAsync("/api/orders", request);
+        var postResponse = await _client.PostAsJsonAsync("/api/v1/orders", request);
 
         Assert.Equal(HttpStatusCode.Created, postResponse.StatusCode);
         Assert.NotNull(postResponse.Headers.Location);
@@ -32,7 +31,7 @@ public sealed class OrderEndpointsTests(WebApplicationFactory<Program> factory)
         var getResponse = await _client.GetAsync(postResponse.Headers.Location);
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
 
-        var dto = await getResponse.Content.ReadFromJsonAsync<OrderDto>();
+        var dto = await getResponse.Content.ReadFromJsonAsync<OrderResponse>();
         Assert.NotNull(dto);
         Assert.Equal("Геральт з Рівії", dto.Customer);
         Assert.Equal(1500m, dto.Price);
@@ -47,7 +46,7 @@ public sealed class OrderEndpointsTests(WebApplicationFactory<Program> factory)
             Comment: null,
             Lines: []);
 
-        var response = await _client.PostAsJsonAsync("/api/orders", invalidRequest);
+        var response = await _client.PostAsJsonAsync("/api/v1/orders", invalidRequest);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -64,10 +63,10 @@ public sealed class OrderEndpointsTests(WebApplicationFactory<Program> factory)
                 new SaveOrderLineRequest("P-02", "Еліксир", 300m, 2)
             ]);
 
-        await _client.PostAsJsonAsync("/api/orders", request);
+        await _client.PostAsJsonAsync("/api/v1/orders", request);
 
-        var paged = await _client.GetFromJsonAsync<PagedResponse<OrderDto>>(
-            "/api/orders?page=1&pageSize=10&search=Йеннефер");
+        var paged = await _client.GetFromJsonAsync<PagedResponse<OrderResponse>>(
+            "/api/v1/orders?page=1&pageSize=10&search=Йеннефер");
 
         Assert.NotNull(paged);
         Assert.True(paged.Total >= 1);

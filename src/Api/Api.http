@@ -2,7 +2,7 @@
 GET {{host}}/health
 
 # @name createOrder
-POST {{host}}/api/orders
+POST {{host}}/api/v1/orders
 Content-Type: application/json
 
 {
@@ -26,7 +26,8 @@ Content-Type: application/json
   ]
 }
 
-POST {{host}}/api/orders
+### 400: невалідне тіло (ProblemDetails з errors)
+POST {{host}}/api/v1/orders
 Content-Type: application/json
 
 {
@@ -35,14 +36,17 @@ Content-Type: application/json
   "lines": []
 }
 
-GET {{host}}/api/orders
+### 404: неіснуючий id (ProblemDetails)
+GET {{host}}/api/v1/orders/no-such-id
+
+GET {{host}}/api/v1/orders
 
 @orderId = {{createOrder.response.body.$.id}}
-GET {{host}}/api/orders/{{orderId}}
+GET {{host}}/api/v1/orders/{{orderId}}
 
-GET {{host}}/api/orders/{{orderId}}/total
+GET {{host}}/api/v1/orders/{{orderId}}/total
 
-PUT {{host}}/api/orders/{{orderId}}
+PUT {{host}}/api/v1/orders/{{orderId}}
 Content-Type: application/json
 
 {
@@ -60,6 +64,16 @@ Content-Type: application/json
   ]
 }
 
-DELETE {{host}}/api/orders/{{orderId}}
+POST {{host}}/api/v1/orders/{{orderId}}/lines
+Content-Type: application/json
 
-GET {{host}}/api/orders/{{orderId}}
+{
+  "productId": "P-03",
+  "name": "Ґвінт-карта",
+  "price": 10.00,
+  "quantity": 1
+}
+
+DELETE {{host}}/api/v1/orders/{{orderId}}
+
+GET {{host}}/api/v1/orders/{{orderId}}

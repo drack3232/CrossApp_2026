@@ -1,58 +1,51 @@
+using System.Security.Cryptography;
 using Api.Contracts;
+using Api.Errors;
 using Api.Filters;
 using Core.Abstractions;
 using Core.Domain;
-using Core.Dto;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Api.Endpoints;
 
+
 public static class OrderEndpoints
 {
-    public static IEndpointRouteBuilder MapOrders(this IEndpointRouteBuilder app)
-    {
-        var group = app.MapGroup("/api/orders").WithTags("Orders");
+    public const string BasePath = "/api/v1/orders";
 
-        group.MapGet("/", GetAllAsync);
+    public static RouteGroupBuilder MapOrders(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup(BasePath).WithTags("Orders");
+
+        group.MapGet("/", ListAsync);
         group.MapGet("/{id}", GetByIdAsync);
         group.MapGet("/{id}/total", GetTotalAsync);
-
         group.MapPost("/", CreateAsync)
-             .AddEndpointFilter<ValidationFilter<SaveOrderRequest>>();
-
+            .AddEndpointFilter<ValidationFilter<SaveOrderRequest>>()
+            .ProducesValidationProblem();
         group.MapPost("/{id}/lines", AddLineAsync)
-             .AddEndpointFilter<ValidationFilter<SaveOrderLineRequest>>();
-
+            .AddEndpointFilter<ValidationFilter<SaveOrderLineRequest>>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status409Conflict);
         group.MapPut("/{id}", UpdateAsync)
-             .AddEndpointFilter<ValidationFilter<SaveOrderRequest>>();
-
+            .AddEndpointFilter<ValidationFilter<SaveOrderRequest>>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status409Conflict);
         group.MapDelete("/{id}", DeleteAsync);
 
-        return app;
+        return group;
     }
 
-    private static OrderDto ToDto(Order o) => new(
-        o.Id,
-        o.Customer,
-        o.Address,
-        o.Lines.Sum(l => l.Price * l.Quantity),
-        o.Comment,
-        o.Lines.Select(l => new OrderLineDto(l.ProductId, l.Name, l.Price, l.Quantity)).ToList(),
-        o.IsConfirmed,
-        o.CreatedAt // Lab 12: дата створення для списку у Web
-    );
-
-    private static async Task<Ok<PagedResponse<OrderDto>>> GetAllAsync(
+    private static async Task<Ok<PagedResponse<OrderResponse>>> ListAsync(
         IAsyncOrderStore store,
         int page = 1,
         int pageSize = 20,
-        string? search = null,
-        CancellationToken ct = default)
+        string? search = null)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
-        IEnumerable<Order> query = await store.ListAsync(ct);
+        IEnumerable<Order> query = await store.ListAsync();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -68,108 +61,59 @@ public static class OrderEndpoints
         var items = filtered
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(ToDto)
+            .Select(o => o.ToResponse())
             .ToList();
 
-        return TypedResults.Ok(new PagedResponse<OrderDto>(items, filtered.Count));
+        return TypedResults.Ok(new PagedResponse<OrderResponse>(items, filtered.Count));
     }
 
-    private static async Task<Results<Ok<OrderDto>, NotFound>> GetByIdAsync(
+    private static async Task<Results<Ok<OrderResponse>, ProblemHttpResult>> GetByIdAsync(string id, IAsyncOrderStore store) =>
+        await store.GetByIdAsync(id) is { } order
+            ? TypedResults.Ok(order.ToResponse())
+            : ApiProblems.OrderNotFound(id);
+
+    private static async Task<Results<Ok<OrderTotalResponse>, ProblemHttpResult>> GetTotalAsync(string id, IAsyncOrderStore store) =>
+        await store.GetByIdAsync(id) is { } order
+            ? TypedResults.Ok(order.ToTotalResponse())
+            : ApiProblems.OrderNotFound(id);
+
+    private static async Task<Created<OrderResponse>> CreateAsync(SaveOrderRequest request, IAsyncOrderStore store)
+    {
+        var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
+        var order = request.ToOrder(id);
+
+        await store.AddAsync(order);
+        return TypedResults.Created($"{BasePath}/{order.Id}", order.ToResponse());
+    }
+
+    private static async Task<Results<Ok<OrderResponse>, ProblemHttpResult>> AddLineAsync(
         string id,
-        IAsyncOrderStore store,
-        CancellationToken ct = default)
+        SaveOrderLineRequest line,
+        IAsyncOrderStore store)
     {
-        var order = await store.GetByIdAsync(id, ct);
-        return order is null
-            ? TypedResults.NotFound()
-            : TypedResults.Ok(ToDto(order));
+        if (await store.GetByIdAsync(id) is not { } order)
+            return ApiProblems.OrderNotFound(id);
+
+        order.AddLine(line.ProductId, line.Name, line.Price, line.Quantity);
+        await store.UpdateAsync(order);
+        return TypedResults.Ok(order.ToResponse());
     }
 
-    private static async Task<Results<Ok<OrderTotalResponse>, NotFound>> GetTotalAsync(
-        string id,
-        IAsyncOrderStore store,
-        CancellationToken ct = default)
-    {
-        var order = await store.GetByIdAsync(id, ct);
-        if (order is null)
-            return TypedResults.NotFound();
-
-        var total = order.Lines.Sum(l => l.Price * l.Quantity);
-        return TypedResults.Ok(new OrderTotalResponse(order.Id, order.Customer, total, order.Lines.Count, order.IsConfirmed));
-    }
-
-    private static async Task<Created<OrderDto>> CreateAsync(
-        SaveOrderRequest request,
-        IAsyncOrderStore store,
-        CancellationToken ct = default)
-    {
-        var id = Guid.NewGuid().ToString("N")[..8];
-        var order = Order.Create(id, request.Customer, request.Address, request.Comment);
-
-        foreach (var line in request.Lines)
-        {
-            order.AddLine(line.ProductId, line.Name, line.Price, line.Quantity);
-        }
-
-        if (request.IsConfirmed)
-        {
-            order.Confirm();
-        }
-
-        await store.AddAsync(order, ct);
-        var dto = ToDto(order);
-        return TypedResults.Created($"/api/orders/{dto.Id}", dto);
-    }
-
-    private static async Task<Results<Ok<OrderDto>, NotFound>> AddLineAsync(
-        string id,
-        SaveOrderLineRequest request,
-        IAsyncOrderStore store,
-        CancellationToken ct = default)
-    {
-        var order = await store.GetByIdAsync(id, ct);
-        if (order is null)
-            return TypedResults.NotFound();
-
-        order.AddLine(request.ProductId, request.Name, request.Price, request.Quantity);
-        await store.UpdateAsync(order, ct);
-
-        return TypedResults.Ok(ToDto(order));
-    }
-
-    private static async Task<Results<Ok<OrderDto>, NotFound>> UpdateAsync(
+    private static async Task<Results<Ok<OrderResponse>, ProblemHttpResult>> UpdateAsync(
         string id,
         SaveOrderRequest request,
-        IAsyncOrderStore store,
-        CancellationToken ct = default)
+        IAsyncOrderStore store)
     {
-        var existing = await store.GetByIdAsync(id, ct);
-        if (existing is null)
-            return TypedResults.NotFound();
+        if (await store.GetByIdAsync(id) is not { } existing)
+            return ApiProblems.OrderNotFound(id);
 
-        var updated = Order.Create(id, request.Customer, request.Address, request.Comment, existing.CreatedAt);
-        foreach (var line in request.Lines)
-        {
-            updated.AddLine(line.ProductId, line.Name, line.Price, line.Quantity);
-        }
-
-        if (request.IsConfirmed)
-        {
-            updated.Confirm();
-        }
-
-        await store.UpdateAsync(updated, ct);
-        return TypedResults.Ok(ToDto(updated));
+        var replacement = request.ToOrder(id, existing.CreatedAt);
+        await store.UpdateAsync(replacement);
+        return TypedResults.Ok(replacement.ToResponse());
     }
 
-    private static async Task<Results<NoContent, NotFound>> DeleteAsync(
-        string id,
-        IAsyncOrderStore store,
-        CancellationToken ct = default)
-    {
-        var removed = await store.RemoveAsync(id, ct);
-        return removed
+    private static async Task<Results<NoContent, ProblemHttpResult>> DeleteAsync(string id, IAsyncOrderStore store) =>
+        await store.RemoveAsync(id)
             ? TypedResults.NoContent()
-            : TypedResults.NotFound();
-    }
+            : ApiProblems.OrderNotFound(id);
 }

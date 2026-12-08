@@ -10,7 +10,7 @@ public sealed class CorsTests(WebApplicationFactory<Program> factory)
 
     private static HttpRequestMessage Preflight(string origin)
     {
-        var request = new HttpRequestMessage(HttpMethod.Options, "/api/orders");
+        var request = new HttpRequestMessage(HttpMethod.Options, "/api/v1/orders");
         request.Headers.Add("Origin", origin);
         request.Headers.Add("Access-Control-Request-Method", "POST");
         request.Headers.Add("Access-Control-Request-Headers", "content-type");

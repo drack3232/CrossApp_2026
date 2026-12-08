@@ -5,7 +5,7 @@ using System.Text.Json;
 using Core.Abstractions;
 using Core.Domain;
 
-namespace Core.Storage;
+namespace Infrastructure.Files;
 
 public sealed record StoredLineDto(
     string ProductId,

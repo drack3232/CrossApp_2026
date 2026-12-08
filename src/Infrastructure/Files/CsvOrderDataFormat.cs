@@ -5,7 +5,7 @@ using Core.Abstractions;
 using Core.Domain;
 using Microsoft.VisualBasic.FileIO;
 
-namespace Core.Storage;
+namespace Infrastructure.Files;
 
 public sealed class CsvOrderDataFormat : IOrderDataFormat
 {

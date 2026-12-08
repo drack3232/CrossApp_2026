@@ -138,8 +138,7 @@ public sealed class OrderService
     {
         ArgumentNullException.ThrowIfNull(importer);
 
-        if (expectedCount <= 0)
-            throw new ArgumentOutOfRangeException(nameof(expectedCount));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(expectedCount);
 
         int processed = 0;
         int added = 0;

@@ -19,8 +19,7 @@ public sealed record ApiResult<T>(
     public bool IsNotFound => StatusCode == 404;
 }
 
-public sealed record ValidationProblemResponse(
-    string? Title,
-    string? Detail,
-    int? Status,
+public sealed record ProblemResponse(
+    string? Type, string? Title, int? Status,
+    string? Detail, string? Instance,
     Dictionary<string, string[]>? Errors);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components.Forms;
@@ -31,7 +32,7 @@ public static partial class ServerValidation
         var match = LineFieldRegex().Match(key);
         if (match.Success)
         {
-            var index = int.Parse(match.Groups[1].Value);
+            var index = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
             if (index < model.Lines.Count && FindProperty(typeof(OrderLineModel), match.Groups[2].Value) is { } lineProp)
             {
                 field = new FieldIdentifier(model.Lines[index], lineProp);
