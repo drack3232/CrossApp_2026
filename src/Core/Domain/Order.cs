@@ -1,5 +1,3 @@
-using Core.Dto;
-
 namespace Core.Domain;
 
 public sealed class Order
@@ -41,77 +39,20 @@ public sealed class Order
         return new Order(id.Trim(), customer.Trim(), address.Trim(), comment?.Trim(), createdAt ?? DateTimeOffset.UtcNow);
     }
 
-
     public void AddLine(string productId, string name, decimal price, int quantity)
     {
         if (IsConfirmed)
-            throw new Core.DomainException(
-                   $"Замовлення {Id} вже підтверджене, рядки додавати не можна"
-               );
-        var line = OrderLine.Create(productId, name, price, quantity);
-        _lines.Add(line);
-    }
+            throw new DomainException($"Замовлення {Id} вже підтверджене, рядки додавати не можна");
 
+        _lines.Add(OrderLine.Create(productId, name, price, quantity));
+    }
 
     public void Confirm()
     {
         if (_lines.Count == 0)
-            throw new Core.DomainException(
-                   $"Неможливо підтвердити порожнє замовлення {Id}"
-               );
+            throw new DomainException($"Неможливо підтвердити порожнє замовлення {Id}");
+
         IsConfirmed = true;
-    }
-
-    public OrderDto ToDto()
-    {
-        return new OrderDto(
-            Id,
-            Customer,
-            Address,
-            Total,
-            Comment,
-            _lines.Select(line => new OrderLineDto(
-                line.ProductId,
-                line.Name,
-                line.Price,
-                line.Quantity
-            )).ToList(),
-            IsConfirmed,
-            CreatedAt
-        );
-    }
-
-    public static Order FromDto(OrderDto dto)
-    {
-        ArgumentNullException.ThrowIfNull(dto);
-
-        var order = Create(
-            dto.Id,
-            dto.Customer,
-            dto.Address,
-            dto.Comment,
-            dto.CreatedAt
-        );
-
-        if (dto.Lines != null)
-        {
-            foreach (var line in dto.Lines)
-            {
-                order.AddLine(
-                    line.ProductId,
-                    line.Name,
-                    line.Price,
-                    line.Quantity
-                );
-            }
-        }
-
-        if (dto.IsConfirmed)
-        {
-            order.Confirm();
-        }
-
-        return order;
     }
 
     public override string ToString() =>

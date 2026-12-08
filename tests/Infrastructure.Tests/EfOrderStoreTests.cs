@@ -1,11 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
 using Core.Domain;
-using Infrastructure;
 using Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-namespace Core.Tests;
+namespace Infrastructure.Tests;
 
+[SuppressMessage("Design", "CA1001", Justification = "Поля звільняються в DisposeAsync (IAsyncLifetime).")]
 public sealed class EfOrderStoreTests : IAsyncLifetime
 {
     private readonly SqliteConnection _connection = new("Data Source=:memory:");

@@ -1,11 +1,10 @@
-
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Core.Abstractions;
 using Core.Domain;
 using Core.Dto;
 
-namespace Core.Import;
+namespace Infrastructure.Import;
 
 public sealed class JsonStreamingOrderLineImporter
     : IStreamingOrderLineImporter
@@ -14,8 +13,7 @@ public sealed class JsonStreamingOrderLineImporter
 
     public JsonStreamingOrderLineImporter(int delayMs = 0)
     {
-        if (delayMs < 0)
-            throw new ArgumentOutOfRangeException(nameof(delayMs));
+        ArgumentOutOfRangeException.ThrowIfNegative(delayMs);
 
         _delayMs = delayMs;
     }

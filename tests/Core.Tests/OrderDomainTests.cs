@@ -1,5 +1,4 @@
 
-using Core;
 using Core.Domain;
 
 namespace Core.Tests;

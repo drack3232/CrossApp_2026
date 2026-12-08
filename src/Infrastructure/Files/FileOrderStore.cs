@@ -1,11 +1,10 @@
 using System.Text.Json;
 using Core.Abstractions;
 using Core.Domain;
-using Core.Dto;
 
-namespace Core.Storage;
+namespace Infrastructure.Files;
 
-public sealed class FileOrderStore : IAsyncOrderStore
+public sealed class FileOrderStore : IAsyncOrderStore, IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -96,6 +95,8 @@ public sealed class FileOrderStore : IAsyncOrderStore
         }
     }
 
+    public void Dispose() => _gate.Dispose();
+
     private async Task<List<Order>> LoadInternalAsync(CancellationToken ct)
     {
         if (!File.Exists(_path))
@@ -105,7 +106,7 @@ public sealed class FileOrderStore : IAsyncOrderStore
         if (string.IsNullOrWhiteSpace(json))
             return new List<Order>();
 
-        var dtos = JsonSerializer.Deserialize<List<OrderDto>>(json, JsonOptions) ?? new List<OrderDto>();
+        var dtos = JsonSerializer.Deserialize<List<FileOrderRecord>>(json, JsonOptions) ?? new List<FileOrderRecord>();
         return dtos.Select(ToDomain).ToList();
     }
 
@@ -122,7 +123,7 @@ public sealed class FileOrderStore : IAsyncOrderStore
         await File.WriteAllTextAsync(_path, json, ct);
     }
 
-    private static Order ToDomain(OrderDto dto)
+    private static Order ToDomain(FileOrderRecord dto)
     {
         var order = Order.Create(dto.Id, dto.Customer, dto.Address, dto.Comment);
         if (dto.Lines is { Count: > 0 })
@@ -145,13 +146,28 @@ public sealed class FileOrderStore : IAsyncOrderStore
         return order;
     }
 
-    private static OrderDto ToDto(Order order) => new(
+    private static FileOrderRecord ToDto(Order order) => new(
         order.Id,
         order.Customer,
         order.Address,
         order.Total,
         order.Comment,
-        order.Lines.Select(l => new OrderLineDto(l.ProductId, l.Name, l.Price, l.Quantity)).ToList(),
+        order.Lines.Select(l => new FileOrderLineRecord(l.ProductId, l.Name, l.Price, l.Quantity)).ToList(),
         order.IsConfirmed
     );
 }
+
+internal sealed record FileOrderRecord(
+    string Id,
+    string Customer,
+    string Address,
+    decimal Price,
+    string? Comment,
+    List<FileOrderLineRecord>? Lines,
+    bool IsConfirmed);
+
+internal sealed record FileOrderLineRecord(
+    string ProductId,
+    string Name,
+    decimal Price,
+    int Quantity);

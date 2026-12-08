@@ -13,8 +13,7 @@ public static class ReportBenchmarks
         double WithListMs
     ) Compare(int count = 100_000)
     {
-        if (count <= 0)
-            throw new ArgumentOutOfRangeException(nameof(count));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
 
         var source = Enumerable.Range(1, count)
             .Select(i =>

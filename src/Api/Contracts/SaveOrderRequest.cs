@@ -12,10 +12,3 @@ public sealed record SaveOrderRequest(
     string? Comment,
     List<SaveOrderLineRequest> Lines,
     bool IsConfirmed = false);
-
-public sealed record OrderTotalResponse(
-    string OrderId,
-    string Customer,
-    decimal Total,
-    int LinesCount,
-    bool IsConfirmed);

@@ -50,7 +50,7 @@ public sealed class OrdersApiClientTests
         Assert.True(result.Ok);
         Assert.Equal(1, result.Value!.Total);
         Assert.Equal("Геральт", Assert.Single(result.Value.Items).Customer);
-        Assert.Equal("/api/orders", handler.LastRequest!.RequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/orders", handler.LastRequest!.RequestUri!.AbsolutePath);
         Assert.Contains("page=2", handler.LastRequest.RequestUri.Query);
         Assert.Contains("pageSize=5", handler.LastRequest.RequestUri.Query);
         Assert.Contains("search=%D0%93%D0%B5%D1%80%20", handler.LastRequest.RequestUri.AbsoluteUri);
@@ -136,7 +136,7 @@ public sealed class OrdersApiClientTests
 
         Assert.True(result.Ok);
         Assert.Equal(HttpMethod.Delete, handler.LastRequest!.Method);
-        Assert.Equal("/api/orders/a1", handler.LastRequest.RequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/orders/a1", handler.LastRequest.RequestUri!.AbsolutePath);
     }
 
     [Fact]
@@ -158,5 +158,18 @@ public sealed class OrdersApiClientTests
         Assert.Equal("Кількість має бути більшою за нуль.",
             Assert.Single(context.GetValidationMessages(new FieldIdentifier(model.Lines[0], nameof(OrderLineModel.Quantity)))));
         Assert.Equal("Unknown: Щось інше.", Assert.Single(unbound));
+    }
+
+    [Fact]
+    public async Task Find_Returns404ProblemDetails_ShowsServerDetail()
+    {
+        var (client, _) = Create(_ => Json(HttpStatusCode.NotFound,
+            """{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Замовлення не знайдено","status":404,"detail":"Замовлення з id 'x1' не існує.","instance":"/api/v1/orders/x1"}""",
+            "application/problem+json"));
+
+        var result = await client.FindAsync("x1");
+
+        Assert.True(result.IsNotFound);
+        Assert.Equal("Замовлення з id 'x1' не існує.", result.Message);
     }
 }

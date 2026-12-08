@@ -1,12 +1,11 @@
 using System.Net;
-using System.Net.Http.Json;
 using Web.Contracts;
 
 namespace Web.Services;
 
 public sealed class OrdersApiClient(HttpClient http)
 {
-    private const string Route = "api/orders";
+    private const string Route = "api/v1/orders";
 
     public Uri? BaseAddress => http.BaseAddress;
 
@@ -56,21 +55,27 @@ public sealed class OrdersApiClient(HttpClient http)
             }
 
             var problem = await TryReadProblemAsync(response, ct);
+            var serverText = problem?.Detail ?? problem?.Title;
 
             return response.StatusCode switch
             {
                 HttpStatusCode.NotFound => new ApiResult<T>(false,
-                    Message: "Запис не знайдено — можливо, його вже видалили.", StatusCode: status),
+                    Message: serverText ?? "Запис не знайдено — можливо, його вже видалили.", StatusCode: status),
+
+                HttpStatusCode.BadRequest when problem?.Errors is { Count: > 0 } => new ApiResult<T>(false,
+                    Message: "Дані не пройшли перевірку на сервері.", Errors: problem.Errors, StatusCode: status),
 
                 HttpStatusCode.BadRequest => new ApiResult<T>(false,
-                    Message: "Дані не пройшли перевірку на сервері.", Errors: problem?.Errors, StatusCode: status),
+                    Message: $"Некоректний запит: {serverText ?? "сервер відхилив дані"}.", StatusCode: status),
 
                 HttpStatusCode.Conflict => new ApiResult<T>(false,
-                    Message: $"Порушення бізнес-правила: {problem?.Detail ?? problem?.Title ?? "конфлікт даних"}.",
-                    StatusCode: status),
+                    Message: $"Порушення бізнес-правила: {serverText ?? "конфлікт даних"}.", StatusCode: status),
 
                 _ => new ApiResult<T>(false,
-                    Message: $"Сервер повернув {status} {response.ReasonPhrase}.", StatusCode: status)
+                    Message: serverText is null
+                        ? $"Сервер повернув {status} {response.ReasonPhrase}."
+                        : $"Помилка сервера ({status}): {serverText}",
+                    StatusCode: status)
             };
         }
         catch (HttpRequestException)
@@ -79,12 +84,11 @@ public sealed class OrdersApiClient(HttpClient http)
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-
             return new ApiResult<T>(false, Message: "Api не відповів вчасно. Спробуйте ще раз.");
         }
     }
 
-    private static async Task<ValidationProblemResponse?> TryReadProblemAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<ProblemResponse?> TryReadProblemAsync(HttpResponseMessage response, CancellationToken ct)
     {
         var mediaType = response.Content.Headers.ContentType?.MediaType;
         if (mediaType is null || !mediaType.Contains("json", StringComparison.OrdinalIgnoreCase))
@@ -92,7 +96,7 @@ public sealed class OrdersApiClient(HttpClient http)
 
         try
         {
-            return await response.Content.ReadFromJsonAsync<ValidationProblemResponse>(ct);
+            return await response.Content.ReadFromJsonAsync<ProblemResponse>(ct);
         }
         catch (System.Text.Json.JsonException)
         {

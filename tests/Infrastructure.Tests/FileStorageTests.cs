@@ -1,18 +1,17 @@
 using Core.Configuration;
 using Core.Domain;
-using Core.Storage;
-using Xunit;
+using Infrastructure.Files;
 
-namespace Core.Tests;
+namespace Infrastructure.Tests;
 
-public sealed class Lab09StorageTests : IDisposable
+public sealed class FileStorageTests : IDisposable
 {
     private readonly string _directory = Path.Combine(
         Path.GetTempPath(),
         "CrossApp-Lab09-" + Guid.NewGuid().ToString("N")
     );
 
-    public Lab09StorageTests()
+    public FileStorageTests()
     {
         Directory.CreateDirectory(_directory);
     }

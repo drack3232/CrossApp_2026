@@ -4,7 +4,7 @@ using Core.Abstractions;
 using Core.Domain;
 using Core.Dto;
 
-namespace Core.Import;
+namespace Infrastructure.Import;
 
 public sealed class JsonOrderLineImporter : IOrderLineImporter
 {
